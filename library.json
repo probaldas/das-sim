@@ -1,0 +1,29 @@
+{
+  "name": "DasSim",
+  "version": "0.1.0",
+  "description": "Desktop simulator for M5Stack StopWatch firmware: rebuilds M5Unified/M5GFX + Arduino code for the Mac with an SDL2 window.",
+  "keywords": "m5stack, simulator, sdl2, m5unified, m5gfx, native",
+  "platforms": "native",
+  "frameworks": "*",
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src",
+    "flags": [
+      "-std=gnu++17"
+    ],
+    "extraScript": "scripts/dassim_env.py",
+    "libLDFMode": "deep+"
+  },
+  "dependencies": [
+    {
+      "owner": "m5stack",
+      "name": "M5Unified",
+      "version": ">=0.3.0"
+    },
+    {
+      "owner": "m5stack",
+      "name": "M5GFX",
+      "version": ">=0.3.0"
+    }
+  ]
+}
