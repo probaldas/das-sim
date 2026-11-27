@@ -21,7 +21,10 @@ static int firmware_thread(bool* running) {
   return 0;
 }
 
+namespace dassim { void rememberArgs(int argc, char** argv); }
+
 int main(int argc, char** argv) {
+  dassim::rememberArgs(argc, argv);
   dassim::parseArgs(argc, argv);
   // 2nd argument: step-execution interval for debugger breakpoints (ms).
   return lgfx::Panel_sdl::main(firmware_thread, 128);
