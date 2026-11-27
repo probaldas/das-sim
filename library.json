@@ -11,7 +11,7 @@
     "flags": [
       "-std=gnu++17"
     ],
-    "extraScript": "scripts/dassim_env.py",
+    "extraScript": "scripts/dassim_patch.py",
     "libLDFMode": "deep+"
   },
   "dependencies": [

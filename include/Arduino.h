@@ -39,13 +39,22 @@ typedef unsigned int word;
 #define DEG_TO_RAD 0.017453292519943295769236907684886
 #define RAD_TO_DEG 57.295779513082320876798154814105
 
+// PROGMEM helpers: reuse M5GFX's definitions so the two never disagree.
+#if __has_include(<lgfx/utility/pgmspace.h>)
+#include <lgfx/utility/pgmspace.h>
+#else
 #define PROGMEM
-#define PGM_P const char*
 #define pgm_read_byte(a) (*(const uint8_t*)(a))
 #define pgm_read_word(a) (*(const uint16_t*)(a))
 #define pgm_read_dword(a) (*(const uint32_t*)(a))
+static inline void* memcpy_P(void* d, const void* s, size_t n) { return memcpy(d, s, n); }
+#endif
+#ifndef PGM_P
+#define PGM_P const char*
+#endif
+#ifndef pgm_read_ptr
 #define pgm_read_ptr(a) (*(void* const*)(a))
-#define memcpy_P memcpy
+#endif
 #define strlen_P strlen
 #define strcmp_P strcmp
 #define IRAM_ATTR

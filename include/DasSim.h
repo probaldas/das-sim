@@ -4,7 +4,9 @@
 #include <stdint.h>
 #include <string>
 
+#ifndef DASSIM
 #define DASSIM 1
+#endif
 
 namespace dassim {
 
