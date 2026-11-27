@@ -19,6 +19,9 @@
 
 namespace dassim {
 void bleTogglePhone();  // NimBLE.cpp
+bool loadScript(const char* path);  // script.cpp
+void runScript();
+void simKey(int sym);
 
 namespace {
 State g_state;
@@ -58,8 +61,14 @@ void printStatus() {
 // Sees every SDL event before M5GFX does (runs on the main thread). We only
 // read keys here; M5GFX still turns mouse into touch and keys into buttons.
 int eventWatch(void*, SDL_Event* e) {
-  if (e->type != SDL_KEYDOWN || e->key.repeat) return 0;
-  switch (e->key.keysym.sym) {
+  if (e->type == SDL_KEYDOWN && !e->key.repeat) simKey(e->key.keysym.sym);
+  return 0;
+}
+}  // namespace
+
+// The simulator's own keys (also used by scripts: "key c").
+void simKey(int sym) {
+  switch (sym) {
     case SDLK_LEFTBRACKET:  g_state.batteryLevel -= 10; clampBattery(); printStatus(); break;
     case SDLK_RIGHTBRACKET: g_state.batteryLevel += 10; clampBattery(); printStatus(); break;
     case SDLK_c:
@@ -88,8 +97,9 @@ int eventWatch(void*, SDL_Event* e) {
       break;
     default: break;
   }
-  return 0;
 }
+
+namespace {
 
 // Round bezel drawn over the panel: transparent inside the 466 px circle,
 // a soft grey ring, black corners. Pixel format matches Panel_sdl (RGBA in a
@@ -147,6 +157,20 @@ void parseArgs(int argc, char** argv) {
       g_shotAtMs = std::atol(argv[++i]);
       g_shotPath = argv[++i];
     } else if (!std::strcmp(argv[i], "--exit-at") && i + 1 < argc) g_exitAtMs = std::atol(argv[++i]);
+    else if (!std::strcmp(argv[i], "--script") && i + 1 < argc) loadScript(argv[++i]);
+    else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+      std::printf(
+          "DasSim options:\n"
+          "  --data-dir <dir>          where NVS/LittleFS/screenshots go\n"
+          "  --name <app>              app name for the default data dir\n"
+          "  --battery <0-100>         starting battery level\n"
+          "  --charging                start on USB power\n"
+          "  --offline                 start with Wi-Fi unavailable\n"
+          "  --script <file>           scripted taps, swipes, buttons, screenshots\n"
+          "  --screenshot-at <ms> <f>  save a screenshot after <ms>\n"
+          "  --exit-at <ms>            quit after <ms>\n");
+      std::exit(0);
+    }
   }
   clampBattery();
   mkdirs(dataDir());
@@ -166,17 +190,20 @@ void onFirmwareStart() {
 
 void onLoopPass() {
   if (g_screenshotRequested.exchange(false)) saveScreenshot();
+  runScript();
   long now = (long)(SDL_GetTicks() - g_startMs);
   if (g_shotAtMs >= 0 && now >= g_shotAtMs) {
     g_shotAtMs = -1;
     saveScreenshot(g_shotPath.c_str());
   }
-  if (g_exitAtMs >= 0 && now >= g_exitAtMs) {
-    g_quit = true;
-    SDL_Event q{};
-    q.type = SDL_QUIT;
-    SDL_PushEvent(&q);  // closes the window so main() returns
-  }
+  if (g_exitAtMs >= 0 && now >= g_exitAtMs) requestQuit();
+}
+
+void requestQuit() {
+  g_quit = true;
+  SDL_Event q{};
+  q.type = SDL_QUIT;
+  SDL_PushEvent(&q);  // closes the window so main() returns
 }
 
 bool quitRequested() { return g_quit; }
@@ -204,6 +231,18 @@ bool saveScreenshot(const char* path) {
   std::printf("[DasSim] screenshot %s: %s\n", ok ? "saved" : "FAILED", out.c_str());
   std::fflush(stdout);
   return ok;
+}
+
+// Board button pins -> the emulated pins the keys drive.
+int buttonPinAlias(int pin) {
+  switch (M5.getBoard()) {
+    case m5gfx::board_t::board_M5StopWatch:
+      if (pin == 2) return kGpioBtnA;  // KEYA, yellow
+      if (pin == 1) return kGpioBtnB;  // KEYB, blue
+      break;
+    default: break;
+  }
+  return -1;
 }
 
 }  // namespace dassim

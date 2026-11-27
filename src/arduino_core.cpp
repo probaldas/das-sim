@@ -1,6 +1,7 @@
 // Arduino + ESP-IDF + FreeRTOS basics on top of POSIX (DasSim).
 #include <Arduino.h>
 #include <SDL.h>
+#include <M5GFX.h>
 
 #include <atomic>
 #include <chrono>
@@ -42,10 +43,17 @@ long random(long max) { return max <= 0 ? 0 : (long)(rng()() % (uint32_t)max); }
 long random(long min, long max) { return min >= max ? min : min + random(max - min); }
 void randomSeed(unsigned long seed) { if (seed) rng().seed((uint32_t)seed); }
 
-// ---- GPIO: no pins on a Mac. Reads return HIGH (buttons idle). ----------
+// ---- GPIO: M5GFX's emulated pin table (all HIGH at start). ----------------
+// Keys in the sim window pull the pins M5Unified's PC build reads for buttons
+// (39 BtnA, 38 BtnB, 37 BtnC, 36 BtnPWR). Firmware that reads the board's real
+// button pins with digitalRead() sees the same keys through this alias table.
+namespace dassim { int buttonPinAlias(int pin); }  // DasSim.cpp
 void pinMode(uint8_t, uint8_t) {}
-void digitalWrite(uint8_t, uint8_t) {}
-int digitalRead(uint8_t) { return HIGH; }
+void digitalWrite(uint8_t pin, uint8_t v) { if (v) lgfx::gpio_hi(pin); else lgfx::gpio_lo(pin); }
+int digitalRead(uint8_t pin) {
+  int alias = dassim::buttonPinAlias(pin);
+  return lgfx::gpio_in(alias >= 0 ? alias : pin) ? HIGH : LOW;
+}
 int analogRead(uint8_t) { return 0; }
 void analogWrite(uint8_t, int) {}
 

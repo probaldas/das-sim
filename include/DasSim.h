@@ -36,5 +36,6 @@ void parseArgs(int argc, char** argv);
 void onFirmwareStart();
 void onLoopPass();
 bool quitRequested();
+void requestQuit();
 
 }  // namespace dassim

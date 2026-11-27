@@ -1,0 +1,154 @@
+# DasSim
+
+A desktop simulator for **M5Stack StopWatch** firmware (ESP32-S3, 466 px round AMOLED), macOS first.
+
+DasSim is not an emulator. It doesn't run your `.bin`. It **rebuilds your firmware from source
+for the Mac**, the way the iOS Simulator runs an x86/arm64 build of your app rather than the
+device binary. M5GFX draws into an SDL2 window, and DasSim supplies the Arduino and ESP-IDF APIs
+underneath (Serial, Preferences, LittleFS, Wi-Fi, HTTP, WebServer, BLE, FreeRTOS tasks...) so
+firmware built on M5Unified/M5GFX compiles with no changes.
+
+![DasOrb running in DasSim](docs/dasorb-watch.png)
+
+## Quick start
+
+```bash
+brew install sdl2            # once
+```
+
+Add a `sim` environment to your firmware's `platformio.ini` (paths are relative to the firmware
+folder; DasSim sits next to it):
+
+```ini
+[platformio]
+default_envs = stopwatch      ; keep plain `pio run` building only the watch
+
+[env:sim]
+platform = native
+extra_scripts = pre:../../DasSim/scripts/dassim_project.py
+lib_deps =
+    symlink://../../DasSim
+    m5stack/M5Unified
+    m5stack/M5GFX
+    ; plus your other libraries, except hardware-only ones like NimBLE-Arduino
+    ; (DasSim provides <NimBLEDevice.h> itself)
+build_flags = -std=gnu++17 -DDASSIM_APP_NAME=\"MyFirmware\"
+```
+
+Then:
+
+```bash
+pio run -e sim -t exec
+```
+
+or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the options below).
+
+`examples/hello` is a minimal firmware to try first.
+
+## Controls
+
+| Input | Does |
+|---|---|
+| Mouse | Touch (click, drag, swipe) |
+| `A` / ← | Yellow button (KEYA, G2, `BtnA`) |
+| `B` / ↓ | Blue button (KEYB, G1, `BtnB`) |
+| `P` / ↑ | Power button (`BtnPWR`) |
+| `[` `]` | Battery −/+ 10 % |
+| `C` | Toggle charging |
+| `W` | Wi-Fi network available / gone |
+| `I` | Fake iPhone connects or disconnects over Bluetooth |
+| `S` / F12 | Screenshot (PNG in the data folder) |
+| `H` | Print this list in the terminal |
+
+Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything you type there is
+`Serial.read()` input, so serial debug commands keep working.
+
+## Options
+
+```
+--data-dir <dir>          where NVS, LittleFS and screenshots go
+--name <app>              app name for the default data folder
+--battery <0-100>         starting battery level
+--charging                start on USB power
+--offline                 start with no Wi-Fi network
+--script <file>           scripted taps, swipes, buttons and screenshots
+--screenshot-at <ms> <f>  save a screenshot after <ms>
+--exit-at <ms>            quit after <ms>
+```
+
+The default data folder is `~/Library/Application Support/DasSim/<app>/`. Delete it for a factory
+reset. Think of it as the app container the iOS Simulator keeps per app.
+
+## Scripts
+
+A plain text file drives the firmware with no mouse, for demos, screenshots and smoke tests (a
+very small XCUITest):
+
+```
+# time in ms since start, or +N after the previous line
+4500  press b                 # a / b / p, optional hold time: press b 1500
++1500 swipe 233 400 233 120   # x1 y1 x2 y2 [duration ms]
++1200 tap 125 240
++500  hold 233 233 800
++500  key c                   # any sim key: [ ] c w i
++1500 shot out/stopwatch.png
++300  quit
+```
+
+Momentum scrolling depends on frame timing, so a long scroll can land a little differently between
+runs. Prefer short gestures and fresh data folders for repeatable scripts.
+
+## What's real and what's pretend
+
+| Hardware / API | In DasSim |
+|---|---|
+| Display (M5GFX) | Real drawing into a 466×466 window with a round bezel |
+| Touch | Mouse, or scripted gestures |
+| Buttons | Keys; `digitalRead()` on the board's button pins works too |
+| RTC (`M5.Rtc`) | Fake RX8130 on the Mac clock; whatever the firmware sets is kept as an offset |
+| `time()`, time zones | The Mac clock; `setenv("TZ")`/`tzset()` work as on the watch |
+| Battery, charging | Adjustable (`[` `]` `C`, `--battery`, `--charging`) |
+| Vibration | Logged as `bzz` in the terminal |
+| Preferences (NVS) | One readable text file per namespace in `<data>/nvs/` |
+| LittleFS / SPIFFS | A real folder, `<data>/littlefs/` |
+| Wi-Fi | Pretend radio: joins take ~1 s; password `wrong` fails with AUTH_FAIL, SSID `missing` with NO_AP_FOUND; scans list made-up networks |
+| HTTPClient / https | Real requests through libcurl, once the firmware has "joined" Wi-Fi |
+| WebServer | A real HTTP server; open `http://localhost/` (or the next free port it prints) in the Mac's browser, or from a phone on the same network |
+| Captive-portal DNS | Accepted and ignored |
+| mDNS | Advertised for real through Bonjour |
+| SNTP / `configTzTime` | Completes at once (the Mac clock is already synced) |
+| NimBLE | Pretend stack with one fake iPhone (`I`); pairing codes, confirm, bonds saved to `<data>/ble_bonds.txt` |
+| FreeRTOS tasks, semaphores | pthreads and mutexes |
+| `ESP.*`, heap caps, PSRAM | Plausible watch numbers (8 MB PSRAM, ~300 KB heap) |
+| `ESP.restart()` | Relaunches the program with the same options |
+| Speaker / mic | M5Unified's own SDL audio (untested) |
+| IMU | Reads zero |
+| Brightness, display sleep | Accepted, not shown yet |
+| Deep sleep / light sleep | Not simulated |
+
+## How it works
+
+Think of three layers, top to bottom:
+
+1. **Your firmware**, unchanged, compiled with clang for arm64 macOS instead of GCC for Xtensa.
+2. **M5Unified + M5GFX in their official "native" mode.** M5Stack already ships an SDL backend
+   (`Panel_sdl`) for PC builds. DasSim adds a handful of tagged one-line hooks to the copies in
+   `.pio/libdeps` at build time (see `scripts/dassim_patch.py`): window size and bezel for the
+   StopWatch, Arduino `String` overloads, a fake RTC, battery values, scripted touches. Each one is
+   small enough to offer upstream to M5Stack.
+3. **DasSim's Arduino/ESP layer** (`include/`, `src/`): the headers your firmware includes
+   (`<Arduino.h>`, `<WiFi.h>`, `<Preferences.h>`...) re-implemented on POSIX, libcurl, Bonjour and
+   SDL. This is the part that plays the role of the iOS Simulator's runtime frameworks.
+
+`main()` belongs to DasSim. SDL must pump events and draw on the main thread (as AppKit insists),
+so your `setup()` and `loop()` run on a second thread, like the Arduino core's `loopTask`.
+
+`scripts/dassim_project.py` runs before the build: it finds Homebrew's SDL2, adds DasSim's headers,
+force-includes `<Arduino.h>` in every C++ file (an Xcode prefix header: on the watch,
+`<M5Unified.h>` pulls it in, and firmware relies on that) and picks `board_M5StopWatch`.
+
+## Status
+
+Early. Built and tested against DasOrb, which builds unmodified and runs its watch faces, home
+grid, settings and badge screens. Other boards would need their size and bezel added in
+`dassim_configure_panel()` (`src/DasSim.cpp`).

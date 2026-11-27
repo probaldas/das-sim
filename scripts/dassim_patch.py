@@ -41,6 +41,11 @@ EDITS = [
     ("M5Unified", "M5Unified.inl",
      "    if (cfg.internal_rtc && In_I2C.isEnabled())",
      "    if (cfg.internal_rtc && (In_I2C.isEnabled() || true " + TAG + "))"),
+    # 6. Scripted touches (dassim --script) feed the SDL touch panel.
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "  uint_fast8_t Panel_sdl::getTouchRaw(touch_point_t* tp, uint_fast8_t count)\n  {\n",
+     "  uint_fast8_t Panel_sdl::getTouchRaw(touch_point_t* tp, uint_fast8_t count)\n  {\n"
+     "    " + TAG + " { extern bool dassim_touch_override(touch_point_t* tp); if (dassim_touch_override(tp)) return tp->size; }\n"),
 ] + [
     # 5. Battery, charging and vibration come from DasSim's adjustable state.
     ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",
