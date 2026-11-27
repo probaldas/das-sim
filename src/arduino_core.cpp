@@ -49,6 +49,13 @@ int digitalRead(uint8_t) { return HIGH; }
 int analogRead(uint8_t) { return 0; }
 void analogWrite(uint8_t, int) {}
 
+// ---- CPU clock ---------------------------------------------------------------
+static std::atomic<uint32_t> g_cpuMhz{240};
+bool setCpuFrequencyMhz(uint32_t mhz) { g_cpuMhz = mhz; return true; }
+uint32_t getCpuFrequencyMhz() { return g_cpuMhz; }
+uint32_t getXtalFrequencyMhz() { return 40; }
+uint32_t getApbFrequency() { return 80000000; }
+
 // ---- heap ------------------------------------------------------------------
 size_t heap_caps_get_free_size(uint32_t caps) { return (caps & MALLOC_CAP_SPIRAM) ? ESP.getFreePsram() : ESP.getFreeHeap(); }
 size_t heap_caps_get_total_size(uint32_t caps) { return (caps & MALLOC_CAP_SPIRAM) ? ESP.getPsramSize() : ESP.getHeapSize(); }

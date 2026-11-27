@@ -29,7 +29,10 @@ DASSIM_DIR = os.path.dirname(os.path.dirname(os.path.abspath(inspect.getframeinf
 glob.Append(CPPPATH=[os.path.join(DASSIM_DIR, "include")])
 glob.Append(CXXFLAGS=["-include", "Arduino.h"])
 
-glob.Append(CPPDEFINES=["DASSIM"])
+glob.Append(CPPDEFINES=["DASSIM",
+    # ArduinoJson only accepts String/Stream/Print when it sees ARDUINO; say so.
+    ("ARDUINOJSON_ENABLE_ARDUINO_STRING", 1), ("ARDUINOJSON_ENABLE_ARDUINO_STREAM", 1),
+    ("ARDUINOJSON_ENABLE_ARDUINO_PRINT", 1), ("ARDUINOJSON_ENABLE_PROGMEM", 0)])
 
 defines = [d if isinstance(d, str) else d[0] for d in glob.get("CPPDEFINES", [])]
 if "M5GFX_BOARD" not in defines:

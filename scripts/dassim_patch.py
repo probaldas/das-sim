@@ -8,43 +8,67 @@ glob = DefaultEnvironment()
 
 TAG = "/* DasSim */"
 
-# (file inside M5GFX/src, text to find, replacement). Each edit is tagged so it
+# (library, file inside <library>/src, text to find, replacement). Each edit is tagged so it
 # is applied once. Keep this list short: every entry is a candidate for an
-# upstream pull request to M5GFX.
+# upstream pull request to M5Stack.
 EDITS = [
     # 1. Let DasSim pick the SDL window size and bezel for the board.
-    ("M5GFX.cpp",
+    ("M5GFX", "M5GFX.cpp",
      "  bool M5GFX::init_impl(bool use_reset, bool use_clear)\n  {\n    _detect_started = true;\n    // SDL",
      "  " + TAG + " extern \"C\" void dassim_configure_panel(void* panel, int board, int_fast16_t* w, int_fast16_t* h);\n"
      "  bool M5GFX::init_impl(bool use_reset, bool use_clear)\n  {\n    _detect_started = true;\n    // SDL"),
-    ("M5GFX.cpp",
+    ("M5GFX", "M5GFX.cpp",
      "#if defined (M5GFX_SHORTCUT_MOD)\n    p->setShortcutKeymod",
      "    " + TAG + " dassim_configure_panel(p, board, &w, &h);\n\n#if defined (M5GFX_SHORTCUT_MOD)\n    p->setShortcutKeymod"),
     # 2. Arduino String overloads (drawString(String), textWidth(String), ...).
     #    M5GFX only offers them when ARDUINO is defined; DasSim has String too.
-    ("lgfx/v1/LGFXBase.hpp",
+    ("M5GFX", "lgfx/v1/LGFXBase.hpp",
      "  #if defined (ARDUINO)\n    inline int32_t textLength(const String& string",
      "  #if defined (ARDUINO) || defined (DASSIM) " + TAG + "\n    inline int32_t textLength(const String& string"),
-    ("lgfx/v1/LGFXBase.hpp",
+    ("M5GFX", "lgfx/v1/LGFXBase.hpp",
      "#ifdef ARDUINO\n    void qrcode(const String &string",
      "#if defined (ARDUINO) || defined (DASSIM) " + TAG + "\n    void qrcode(const String &string"),
+    # 3. M5.config().serial_baudrate, which Arduino firmware sets (DasSim's
+    #    Serial is always open, so the value is simply accepted).
+    ("M5Unified", "M5Unified.hpp",
+     "    struct config_t\n    {\n#if defined ( ARDUINO )\n",
+     "    struct config_t\n    {\n#if defined ( ARDUINO ) || defined (DASSIM) " + TAG + "\n"),
+    # 4. A fake RTC chip on the Mac clock, so M5.Rtc works (isEnabled() true).
+    ("M5Unified", "utility/RTC_Class.inl",
+     "    if (instance == nullptr)\n    {\n      instance.reset(new PCF8563_Class(",
+     "    " + TAG + " if (instance == nullptr) { extern RTC_Base* dassim_create_rtc(void); instance.reset(dassim_create_rtc()); }\n"
+     "    if (instance == nullptr)\n    {\n      instance.reset(new PCF8563_Class("),
+    ("M5Unified", "M5Unified.inl",
+     "    if (cfg.internal_rtc && In_I2C.isEnabled())",
+     "    if (cfg.internal_rtc && (In_I2C.isEnabled() || true " + TAG + "))"),
+] + [
+    # 5. Battery, charging and vibration come from DasSim's adjustable state.
+    ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",
+     sig + "\n  {\n    " + TAG + " { extern int dassim_hw(int, int); " + body + " }\n")
+    for sig, body in [
+        ("  std::int32_t Power_Class::getBatteryLevel(void)", "return dassim_hw(0, 0);"),
+        ("  int16_t Power_Class::getBatteryVoltage(void)", "return (int16_t)dassim_hw(1, 0);"),
+        ("  bool Power_Class::isCharging(void)", "return dassim_hw(2, 0) != 0;"),
+        ("  bool Power_Class::setVibration(uint8_t level)", "return dassim_hw(3, level) != 0;"),
+    ]
 ]
 
-def apply_edits(src_root):
-    for rel, find, repl in EDITS:
-        path = os.path.join(src_root, rel)
+def apply_edits(libs_root):
+    for lib, rel, find, repl in EDITS:
+        path = os.path.join(libs_root, lib, "src", rel)
+        if not os.path.isfile(path):
+            continue
         text = open(path, encoding="utf-8").read()
         if repl in text:
             continue
         if find not in text:
-            print("DasSim: WARNING could not patch %s (M5GFX changed?)" % rel)
+            print("DasSim: WARNING could not patch %s/%s (library changed?)" % (lib, rel))
             continue
         open(path, "w", encoding="utf-8").write(text.replace(find, repl, 1))
-        print("DasSim: patched M5GFX/src/" + rel)
+        print("DasSim: patched %s/src/%s" % (lib, rel))
 
 libdeps = glob.subst("$PROJECT_LIBDEPS_DIR")
 envname = glob.subst("$PIOENV")
 for root in (os.path.join(libdeps, envname), glob.subst("$PROJECT_DIR/lib")):
-    src_root = os.path.join(root, "M5GFX", "src")
-    if os.path.isdir(src_root):
-        apply_edits(src_root)
+    if os.path.isdir(root):
+        apply_edits(root)

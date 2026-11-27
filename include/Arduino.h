@@ -90,6 +90,12 @@ long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long seed);
 
+// CPU clock: the Mac doesn't change speed, but remember what was asked.
+bool setCpuFrequencyMhz(uint32_t mhz);
+uint32_t getCpuFrequencyMhz();
+uint32_t getXtalFrequencyMhz();
+uint32_t getApbFrequency();
+
 void pinMode(uint8_t pin, uint8_t mode);
 void digitalWrite(uint8_t pin, uint8_t val);
 int digitalRead(uint8_t pin);

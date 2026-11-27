@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include "Printable.h"
 #include "WString.h"
 
 #define DEC 10
@@ -33,6 +34,7 @@ class Print {
   size_t print(long long v, int base = DEC) { return print(String(v, (unsigned char)base)); }
   size_t print(unsigned long long v, int base = DEC) { return print(String(v, (unsigned char)base)); }
   size_t print(double v, int digits = 2) { return print(String(v, (unsigned)digits)); }
+  size_t print(const Printable& x) { return x.printTo(*this); }
   size_t println() { return write("\r\n"); }
   template <typename T> size_t println(const T& v) { size_t n = print(v); return n + println(); }
   template <typename T> size_t println(const T& v, int f) { size_t n = print(v, f); return n + println(); }

@@ -18,6 +18,7 @@
 #endif
 
 namespace dassim {
+void bleTogglePhone();  // NimBLE.cpp
 
 namespace {
 State g_state;
@@ -70,6 +71,9 @@ int eventWatch(void*, SDL_Event* e) {
       g_state.wifiConnected = !g_state.wifiConnected;
       printStatus();
       break;
+    case SDLK_i:
+      bleTogglePhone();
+      break;
     case SDLK_s:
     case SDLK_F12:
       g_screenshotRequested = true;
@@ -78,6 +82,7 @@ int eventWatch(void*, SDL_Event* e) {
       std::printf(
           "[DasSim] keys: A/Left = yellow button, B/Down = blue button, P/Up = power button,\n"
           "         mouse = touch, [ ] = battery -/+10%%, C = charging, W = Wi-Fi on/off,\n"
+          "         I = fake iPhone connects/disconnects over Bluetooth,\n"
           "         S/F12 = screenshot, H = this help\n");
       std::fflush(stdout);
       break;
