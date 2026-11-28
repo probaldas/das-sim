@@ -16,7 +16,21 @@ firmware built on M5Unified/M5GFX compiles with no changes.
 brew install sdl2            # once
 ```
 
-Add a `sim` environment to your firmware's `platformio.ini` (paths are relative to the firmware
+### Run DasOrb
+
+DasOrb's target lives here in DasSim, so the DasOrb repo stays untouched. With the DasOrb project
+next to DasSim (`~/Develop/Projects/DasOrb`):
+
+```bash
+cd targets/dasorb && pio run -t exec
+```
+
+It builds whatever DasOrb branch is checked out, straight from `DasOrb/firmware/src`.
+
+### Your own firmware
+
+Make a folder like `targets/dasorb` (point `src_dir` at your firmware's `src`), or add a `sim`
+environment to your firmware's `platformio.ini` (paths are relative to the firmware
 folder; DasSim sits next to it):
 
 ```ini
