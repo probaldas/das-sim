@@ -81,7 +81,7 @@ key: click it (or the button itself) to press, hold for a long press. The sideba
 lists every key, and its rows are clickable too. Like the iOS Simulator's device frame, it's only
 chrome: the firmware still sees a 466×466 panel.
 
-The window opens at 1.5× real pixels (smaller if your screen needs it). Use `--scale`, or just
+The window opens at real pixels, 1× (smaller if your screen needs it). Use `--scale 1.5`, or just
 resize the window; everything scales together. The frame is drawn with Core Graphics, so the
 window part is macOS only for now.
 
@@ -98,7 +98,7 @@ Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything
 --offline                 start with no Wi-Fi network
 --script <file>           scripted taps, swipes, buttons and screenshots
 --screenshot-at <ms> <f>  save a screenshot after <ms>
---scale <x>               window size, 1 = real pixels (default 1.5)
+--scale <x>               window size, 1 = real pixels (default)
 --window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>
 --exit-at <ms>            quit after <ms>
 ```

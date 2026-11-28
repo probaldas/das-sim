@@ -34,7 +34,7 @@ using namespace ui;
 constexpr int kPins[3] = {39, 38, 36};  // emulated GPIOs for BtnA, BtnB, BtnPWR
 
 bool g_enabled = false;        // the board has a chrome (StopWatch)
-float g_wantScale = 1.5f;      // --scale
+float g_wantScale = 1.0f;      // --scale
 std::atomic<bool> g_sidebarWanted{true};
 bool g_sidebarShown = true;    // what the window is sized for
 bool g_sized = false;
@@ -177,7 +177,7 @@ int eventFilter(void*, SDL_Event* e) {
   }
 }
 
-// First frame: 1.5x (or --scale), shrunk if needed to fit the screen.
+// First frame: 1x (or --scale), shrunk if needed to fit the screen.
 void sizeWindow(SDL_Window* win, bool first) {
   float lw = layoutWidth(g_sidebarShown);
   int ww, wh;

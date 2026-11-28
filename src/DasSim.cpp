@@ -134,7 +134,7 @@ void parseArgs(int argc, char** argv) {
           "  --charging                start on USB power\n"
           "  --offline                 start with Wi-Fi unavailable\n"
           "  --script <file>           scripted taps, swipes, buttons, screenshots\n"
-          "  --scale <x>               window size, 1 = real pixels (default 1.5)\n"
+          "  --scale <x>               window size, 1 = real pixels (default)\n"
           "  --screenshot-at <ms> <f>  save a screenshot after <ms>\n"
           "  --window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>\n"
           "  --exit-at <ms>            quit after <ms>\n");
