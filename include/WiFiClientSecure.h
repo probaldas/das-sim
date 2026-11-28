@@ -11,6 +11,8 @@ class WiFiClientSecure : public WiFiClient {
   void setCertificate(const char*) {}
   void setPrivateKey(const char*) {}
   void setCACertBundle(const uint8_t*) {}
+  void setCACertBundle(const uint8_t*, size_t) {}
+  void useBuiltinCACertBundle() {}  // Mac trust store via libcurl
   void setHandshakeTimeout(unsigned long) {}
   void setTimeout(unsigned long) {}
   bool insecure() const { return insecure_; }
