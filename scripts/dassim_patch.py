@@ -46,6 +46,28 @@ EDITS = [
      "  uint_fast8_t Panel_sdl::getTouchRaw(touch_point_t* tp, uint_fast8_t count)\n  {\n",
      "  uint_fast8_t Panel_sdl::getTouchRaw(touch_point_t* tp, uint_fast8_t count)\n  {\n"
      "    " + TAG + " { extern bool dassim_touch_override(touch_point_t* tp); if (dassim_touch_override(tp)) return tp->size; }\n"),
+    # 7. DasSim draws the window (StopWatch frame, button pills, sidebar) and
+    #    tells the panel when to redraw. Returning false keeps M5GFX's drawing.
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "    if (_invalidated || (_display_counter != _texupdate_counter))\n",
+     "    " + TAG + " extern bool dassim_window_dirty(void); extern bool dassim_render_window(SDL_Renderer*, SDL_Texture*);\n"
+     "    if (dassim_window_dirty()) { _invalidated = true; }\n"
+     "    if (_invalidated || (_display_counter != _texupdate_counter))\n"),
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "      render_texture(monitor.texture, monitor.frame_inner_x, monitor.frame_inner_y, _cfg.panel_width, _cfg.panel_height, angle);\n"
+     "      render_texture(monitor.texture_frameimage, 0, 0, monitor.frame_width, monitor.frame_height, angle);\n"
+     "      SDL_RenderPresent(monitor.renderer);\n      _display_counter",
+     "      if (!dassim_render_window(monitor.renderer, monitor.texture)) { " + TAG + "\n"
+     "      render_texture(monitor.texture, monitor.frame_inner_x, monitor.frame_inner_y, _cfg.panel_width, _cfg.panel_height, angle);\n"
+     "      render_texture(monitor.texture_frameimage, 0, 0, monitor.frame_width, monitor.frame_height, angle);\n"
+     "      }\n      SDL_RenderPresent(monitor.renderer);\n      _display_counter"),
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "        render_texture(monitor.texture, monitor.frame_inner_x, monitor.frame_inner_y, _cfg.panel_width, _cfg.panel_height, angle);\n"
+     "        render_texture(monitor.texture_frameimage, 0, 0, monitor.frame_width, monitor.frame_height, angle);\n",
+     "        if (!dassim_render_window(monitor.renderer, monitor.texture)) { " + TAG + "\n"
+     "        render_texture(monitor.texture, monitor.frame_inner_x, monitor.frame_inner_y, _cfg.panel_width, _cfg.panel_height, angle);\n"
+     "        render_texture(monitor.texture_frameimage, 0, 0, monitor.frame_width, monitor.frame_height, angle);\n"
+     "        }\n"),
 ] + [
     # 5. Battery, charging and vibration come from DasSim's adjustable state.
     ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",

@@ -46,6 +46,11 @@ template <typename F> void onBleTask(F f) {
 }  // namespace
 
 namespace dassim {
+bool blePhoneConnected() {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  return g_conn.handle != BLE_HS_CONN_HANDLE_NONE;
+}
+
 void bleTogglePhone() {
   std::lock_guard<std::recursive_mutex> l(g_lock);
   if (!g_init || !g_serverMade) {

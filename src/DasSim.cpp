@@ -22,6 +22,10 @@ void bleTogglePhone();  // NimBLE.cpp
 bool loadScript(const char* path);  // script.cpp
 void runScript();
 void simKey(int sym);
+void installWindowEvents();  // window.cpp
+void toggleSidebar();
+void setWindowScale(float k);
+void requestWindowShot(const char* path);
 
 namespace {
 State g_state;
@@ -30,8 +34,8 @@ std::string g_appName = DASSIM_APP_NAME;
 std::atomic<bool> g_quit{false};
 std::atomic<bool> g_screenshotRequested{false};
 // Automation (handy for scripts and CI): --screenshot-at <ms> <file>, --exit-at <ms>.
-long g_shotAtMs = -1, g_exitAtMs = -1;
-std::string g_shotPath;
+long g_shotAtMs = -1, g_exitAtMs = -1, g_winShotAtMs = -1;
+std::string g_shotPath, g_winShotPath;
 uint32_t g_startMs = 0;
 
 // Emulated GPIOs M5Unified reads for buttons in its PC build:
@@ -58,12 +62,6 @@ void printStatus() {
   std::fflush(stdout);
 }
 
-// Sees every SDL event before M5GFX does (runs on the main thread). We only
-// read keys here; M5GFX still turns mouse into touch and keys into buttons.
-int eventWatch(void*, SDL_Event* e) {
-  if (e->type == SDL_KEYDOWN && !e->key.repeat) simKey(e->key.keysym.sym);
-  return 0;
-}
 }  // namespace
 
 // The simulator's own keys (also used by scripts: "key c").
@@ -88,55 +86,20 @@ void simKey(int sym) {
       g_screenshotRequested = true;
       break;
     case SDLK_h:
-      std::printf(
-          "[DasSim] keys: A/Left = yellow button, B/Down = blue button, P/Up = power button,\n"
-          "         mouse = touch, [ ] = battery -/+10%%, C = charging, W = Wi-Fi on/off,\n"
-          "         I = fake iPhone connects/disconnects over Bluetooth,\n"
-          "         S/F12 = screenshot, H = this help\n");
-      std::fflush(stdout);
+      toggleSidebar();
       break;
     default: break;
   }
 }
 
-namespace {
-
-// Round bezel drawn over the panel: transparent inside the 466 px circle,
-// a soft grey ring, black corners. Pixel format matches Panel_sdl (RGBA in a
-// native uint32: R in the top byte).
-std::vector<uint32_t> g_frame;
-
-void buildRoundFrame(int panel, int border) {
-  const int size = panel + border * 2;
-  g_frame.assign(size * size, 0);
-  const float c = size / 2.0f;
-  const float rIn = panel / 2.0f;
-  const float rOut = rIn + border * 0.75f;
-  for (int y = 0; y < size; ++y) {
-    for (int x = 0; x < size; ++x) {
-      float d = std::sqrt((x + 0.5f - c) * (x + 0.5f - c) + (y + 0.5f - c) * (y + 0.5f - c));
-      uint32_t r = 0, g = 0, b = 0, a = 0;
-      if (d >= rIn - 0.5f) {
-        float edgeIn = std::fmin(1.0f, d - (rIn - 0.5f));  // anti-aliased inner edge
-        if (d < rOut) {
-          float t = (d - rIn) / (rOut - rIn);  // 0 at the glass, 1 at the outer edge
-          uint32_t v = (uint32_t)(48 + 40 * std::sin(t * 3.14159f));
-          r = g = b = v;
-          a = (uint32_t)(255 * edgeIn);
-        } else {
-          float edgeOut = std::fmin(1.0f, d - rOut);  // ring fades to black
-          uint32_t v = (uint32_t)(48 * (1.0f - edgeOut));
-          r = g = b = v;
-          a = 255;
-        }
-      }
-      g_frame[y * size + x] = (r << 24) | (g << 16) | (b << 8) | a;
-    }
-  }
-}
-}  // namespace
-
 State& state() { return g_state; }
+
+void setBatteryLevel(int percent) {
+  if (percent == g_state.batteryLevel) return;
+  g_state.batteryLevel = percent;
+  clampBattery();
+  printStatus();
+}
 
 const std::string& dataDir() {
   if (g_dataDir.empty()) {
@@ -156,7 +119,11 @@ void parseArgs(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--screenshot-at") && i + 2 < argc) {
       g_shotAtMs = std::atol(argv[++i]);
       g_shotPath = argv[++i];
-    } else if (!std::strcmp(argv[i], "--exit-at") && i + 1 < argc) g_exitAtMs = std::atol(argv[++i]);
+    } else if (!std::strcmp(argv[i], "--window-shot-at") && i + 2 < argc) {
+      g_winShotAtMs = std::atol(argv[++i]);
+      g_winShotPath = argv[++i];
+    } else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) setWindowScale((float)std::atof(argv[++i]));
+    else if (!std::strcmp(argv[i], "--exit-at") && i + 1 < argc) g_exitAtMs = std::atol(argv[++i]);
     else if (!std::strcmp(argv[i], "--script") && i + 1 < argc) loadScript(argv[++i]);
     else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
       std::printf(
@@ -167,7 +134,9 @@ void parseArgs(int argc, char** argv) {
           "  --charging                start on USB power\n"
           "  --offline                 start with Wi-Fi unavailable\n"
           "  --script <file>           scripted taps, swipes, buttons, screenshots\n"
+          "  --scale <x>               window size, 1 = real pixels (default 1.5)\n"
           "  --screenshot-at <ms> <f>  save a screenshot after <ms>\n"
+          "  --window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>\n"
           "  --exit-at <ms>            quit after <ms>\n");
       std::exit(0);
     }
@@ -181,9 +150,9 @@ void onFirmwareStart() {
   lgfx::Panel_sdl::addKeyCodeMapping(SDLK_a, kGpioBtnA);
   lgfx::Panel_sdl::addKeyCodeMapping(SDLK_b, kGpioBtnB);
   lgfx::Panel_sdl::addKeyCodeMapping(SDLK_p, kGpioBtnPWR);
-  SDL_AddEventWatch(eventWatch, nullptr);
+  installWindowEvents();
   g_startMs = SDL_GetTicks();
-  std::printf("[DasSim] %s, data in \"%s\". Press H in the window for keys.\n", g_appName.c_str(),
+  std::printf("[DasSim] %s, data in \"%s\". H hides the sidebar.\n", g_appName.c_str(),
               dataDir().c_str());
   std::fflush(stdout);
 }
@@ -195,6 +164,10 @@ void onLoopPass() {
   if (g_shotAtMs >= 0 && now >= g_shotAtMs) {
     g_shotAtMs = -1;
     saveScreenshot(g_shotPath.c_str());
+  }
+  if (g_winShotAtMs >= 0 && now >= g_winShotAtMs) {
+    g_winShotAtMs = -1;
+    requestWindowShot(g_winShotPath.c_str());
   }
   if (g_exitAtMs >= 0 && now >= g_exitAtMs) requestQuit();
 }
@@ -247,16 +220,3 @@ int buttonPinAlias(int pin) {
 
 }  // namespace dassim
 
-// Called by the one-line DasSim hook in M5GFX's SDL init, before the window
-// exists: choose the panel size and the bezel for the board.
-extern "C" void dassim_configure_panel(void* panel, int board, int_fast16_t* w, int_fast16_t* h) {
-  auto* p = static_cast<lgfx::Panel_sdl*>(panel);
-  if (board == m5gfx::board_t::board_M5StopWatch) {
-    constexpr int kPanel = 466, kBorder = 24;
-    *w = kPanel;
-    *h = kPanel;
-    dassim::buildRoundFrame(kPanel, kBorder);
-    p->setFrameImage(dassim::g_frame.data(), kPanel + kBorder * 2, kPanel + kBorder * 2, kBorder, kBorder);
-    p->setWindowTitle("DasSim - M5Stack StopWatch");
-  }
-}

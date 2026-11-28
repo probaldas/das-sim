@@ -13,6 +13,9 @@
 //   +500  press b 1500         # hold a button for 1.5 s
 //   +500  key c                # same as pressing C in the window ([ ] c w i)
 //   +500  shot out/home.png    # save a screenshot (466x466 PNG)
+//   +500  winshot out/win.png  # save the whole window (frame, pills, sidebar)
+//   +500  mouse down 330 320   # mouse on the window: down / move / up at x y
+//                              # in window layout units (screen centre = 330 320)
 //   +500  quit
 #include <M5GFX.h>
 
@@ -29,6 +32,8 @@ uint32_t millis();
 
 namespace dassim {
 void simKey(int sym);  // DasSim.cpp
+void requestWindowShot(const char* path);  // window.cpp
+void scriptMouse(const char* what, float x, float y);
 
 namespace {
 struct Cmd { uint32_t at; std::string verb; std::vector<std::string> args; int line; };
@@ -98,6 +103,10 @@ void runScript() {
       simKey(c.args[0][0]);
     } else if (c.verb == "shot") {
       saveScreenshot(c.args.empty() ? nullptr : c.args[0].c_str());
+    } else if (c.verb == "winshot" && !c.args.empty()) {
+      requestWindowShot(c.args[0].c_str());
+    } else if (c.verb == "mouse" && !c.args.empty()) {
+      scriptMouse(c.args[0].c_str(), (float)num(1, 0), (float)num(2, 0));
     } else if (c.verb == "quit") {
       requestQuit();
     } else {
@@ -107,11 +116,15 @@ void runScript() {
 }
 }  // namespace dassim
 
+namespace dassim { bool mouseTouch(lgfx::touch_point_t* tp); }  // window.cpp
+
 namespace lgfx { inline namespace v1 {
+// All touches come through here: a scripted gesture if one is running,
+// otherwise the mouse on the screen.
 bool dassim_touch_override(touch_point_t* tp) {
   std::lock_guard<std::mutex> l(dassim::g_touchLock);
   auto& g = dassim::g_gesture;
-  if (!g.active) return false;
+  if (!g.active) return dassim::mouseTouch(tp);
   uint32_t el = millis() - g.start;
   if (el > g.dur) {
     // One release report, then hand touch back to the mouse.

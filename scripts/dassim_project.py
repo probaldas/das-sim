@@ -22,6 +22,9 @@ prefix = brew_prefix()
 for e in (glob, env):
     e.Append(CPPPATH=[os.path.join(prefix, "include"), os.path.join(prefix, "include", "SDL2")])
 glob.Append(LIBPATH=[os.path.join(prefix, "lib")], LIBS=["SDL2", "curl"])
+# The window chrome is drawn with Core Graphics / Core Text (macOS).
+glob.Append(LINKFLAGS=["-framework", "CoreFoundation", "-framework", "CoreGraphics",
+                       "-framework", "CoreText", "-framework", "ImageIO"])
 
 # Prefix header (like an Xcode .pch): on the watch, <M5Unified.h> pulls in
 # <Arduino.h>, and firmware relies on that. Give every C++ file the same.
