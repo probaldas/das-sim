@@ -8,7 +8,7 @@ device binary. M5GFX draws into an SDL2 window, and DasSim supplies the Arduino 
 underneath (Serial, Preferences, LittleFS, Wi-Fi, HTTP, WebServer, BLE, FreeRTOS tasks...) so
 firmware built on M5Unified/M5GFX compiles with no changes.
 
-![DasOrb running in DasSim](docs/dasorb-watch.png)
+![DasOrb running in DasSim](docs/window.png)
 
 ## Quick start
 
@@ -63,16 +63,27 @@ or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the op
 
 | Input | Does |
 |---|---|
-| Mouse | Touch (click, drag, swipe) |
-| `A` / ← | Yellow button (KEYA, G2, `BtnA`) |
-| `B` / ↓ | Blue button (KEYB, G1, `BtnB`) |
-| `P` / ↑ | Power button (`BtnPWR`) |
-| `[` `]` | Battery −/+ 10 % |
+| Mouse on the screen | Touch (click, drag, swipe) |
+| `A`, or click the Yellow pill | Yellow button (KEYA, G2, `BtnA`) |
+| `B`, or click the Blue pill | Blue button (KEYB, G1, `BtnB`) |
+| `P`, or click the Power pill | Power button (`BtnPWR`) |
+| `[` `]` | Battery −/+ 10 % (or drag the battery bar) |
 | `C` | Toggle charging |
 | `W` | Wi-Fi network available / gone |
 | `I` | Fake iPhone connects or disconnects over Bluetooth |
-| `S` / F12 | Screenshot (PNG in the data folder) |
-| `H` | Print this list in the terminal |
+| `S` / Cmd+S / F12 | Screenshot of the screen (466×466 PNG in the data folder) |
+| `H` | Show / hide the sidebar |
+
+### The window
+
+The screen sits in the StopWatch's own outline. Next to each physical button is a pill with its
+key: click it (or the button itself) to press, hold for a long press. The sidebar on the right
+lists every key, and its rows are clickable too. Like the iOS Simulator's device frame, it's only
+chrome: the firmware still sees a 466×466 panel.
+
+The window opens at 1.5× real pixels (smaller if your screen needs it). Use `--scale`, or just
+resize the window; everything scales together. The frame is drawn with Core Graphics, so the
+window part is macOS only for now.
 
 Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything you type there is
 `Serial.read()` input, so serial debug commands keep working.
@@ -87,6 +98,8 @@ Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything
 --offline                 start with no Wi-Fi network
 --script <file>           scripted taps, swipes, buttons and screenshots
 --screenshot-at <ms> <f>  save a screenshot after <ms>
+--scale <x>               window size, 1 = real pixels (default 1.5)
+--window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>
 --exit-at <ms>            quit after <ms>
 ```
 
@@ -104,8 +117,11 @@ very small XCUITest):
 +1500 swipe 233 400 233 120   # x1 y1 x2 y2 [duration ms]
 +1200 tap 125 240
 +500  hold 233 233 800
-+500  key c                   # any sim key: [ ] c w i
++500  key c                   # any sim key: [ ] c w i h
 +1500 shot out/stopwatch.png
++300  winshot out/window.png  # the whole window, frame and sidebar included
++300  mouse down 120 111      # the mouse on the window: down / move / up, in layout units
++100  mouse up 120 111        #   (screen centre = 330 320; this is the Yellow pill)
 +300  quit
 ```
 
@@ -116,7 +132,7 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 
 | Hardware / API | In DasSim |
 |---|---|
-| Display (M5GFX) | Real drawing into a 466×466 window with a round bezel |
+| Display (M5GFX) | Real drawing into a 466×466 panel, shown inside the StopWatch outline |
 | Touch | Mouse, or scripted gestures |
 | Buttons | Keys; `digitalRead()` on the board's button pins works too |
 | RTC (`M5.Rtc`) | Fake RX8130 on the Mac clock; whatever the firmware sets is kept as an offset |
