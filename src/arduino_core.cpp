@@ -211,3 +211,60 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t h) {
   return pdTRUE;
 }
 void vSemaphoreDelete(SemaphoreHandle_t h) { delete (Sem*)h; }
+
+// ---------------------------------------------------------------- FreeRTOS queues
+#include <freertos/queue.h>
+#include <condition_variable>
+#include <deque>
+#include <vector>
+namespace {
+struct SimQueue {
+  std::mutex m;
+  std::condition_variable cv;
+  std::deque<std::vector<uint8_t>> items;
+  size_t length, size;
+};
+}  // namespace
+QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t itemSize) {
+  auto* q = new SimQueue;
+  q->length = length;
+  q->size = itemSize;
+  return q;
+}
+BaseType_t xQueueSend(QueueHandle_t h, const void* item, TickType_t wait) {
+  auto* q = static_cast<SimQueue*>(h);
+  std::unique_lock<std::mutex> l(q->m);
+  if (q->items.size() >= q->length) {
+    if (!wait || !q->cv.wait_for(l, std::chrono::milliseconds(wait), [q] { return q->items.size() < q->length; }))
+      return pdFALSE;
+  }
+  const uint8_t* p = static_cast<const uint8_t*>(item);
+  q->items.emplace_back(p, p + q->size);
+  q->cv.notify_all();
+  return pdTRUE;
+}
+BaseType_t xQueueReceive(QueueHandle_t h, void* item, TickType_t wait) {
+  auto* q = static_cast<SimQueue*>(h);
+  std::unique_lock<std::mutex> l(q->m);
+  if (q->items.empty()) {
+    if (!wait || !q->cv.wait_for(l, std::chrono::milliseconds(wait), [q] { return !q->items.empty(); }))
+      return pdFALSE;
+  }
+  memcpy(item, q->items.front().data(), q->size);
+  q->items.pop_front();
+  q->cv.notify_all();
+  return pdTRUE;
+}
+BaseType_t xQueueReset(QueueHandle_t h) {
+  auto* q = static_cast<SimQueue*>(h);
+  std::lock_guard<std::mutex> l(q->m);
+  q->items.clear();
+  q->cv.notify_all();
+  return pdTRUE;
+}
+UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) {
+  auto* q = static_cast<SimQueue*>(h);
+  std::lock_guard<std::mutex> l(q->m);
+  return q->items.size();
+}
+void vQueueDelete(QueueHandle_t h) { delete static_cast<SimQueue*>(h); }

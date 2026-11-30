@@ -5,8 +5,15 @@
 // connects. If it isn't bonded yet, your firmware gets onConfirmPassKey() with
 // a 6-digit code; confirm it and the phone is bonded (bonds are saved in
 // <data dir>/ble_bonds.txt). Press I again to disconnect it.
+//
+// Once paired and connected, the fake iPhone also runs Apple Media Service
+// (AMS) with a pretend player ("Spotify", 3 songs) that obeys play/pause,
+// skip and volume commands. Start the sim with DASSIM_AMS_EMPTY=1 for an
+// iPhone with nothing playing.
 #pragma once
 #include <cstdint>
+#include <ctime>
+#include <functional>
 #include <string>
 #include <vector>
 #include "WString.h"
@@ -82,8 +89,42 @@ class NimBLEServerCallbacks {
   virtual void onIdentity(NimBLEConnInfo&) {}
 };
 
+class NimBLEAttValue {
+ public:
+  NimBLEAttValue() = default;
+  NimBLEAttValue(const std::string& v) : v_(v) {}
+  const uint8_t* data() const { return reinterpret_cast<const uint8_t*>(v_.data()); }
+  size_t length() const { return v_.size(); }
+  size_t size() const { return v_.size(); }
+  const char* c_str() const { return v_.c_str(); }
+  operator std::string() const { return v_; }
+ private:
+  std::string v_;
+};
+
+class NimBLERemoteCharacteristic {
+ public:
+  typedef std::function<void(NimBLERemoteCharacteristic*, uint8_t*, size_t, bool)> notify_callback;
+  explicit NimBLERemoteCharacteristic(const std::string& uuid) : uuid_(uuid) {}
+  bool subscribe(bool notifications = true, const notify_callback cb = nullptr, bool response = true) const;
+  bool unsubscribe(bool response = true) const;
+  bool writeValue(const uint8_t* data, size_t length, bool response = false) const;
+  NimBLEAttValue readValue(time_t* timestamp = nullptr);
+  NimBLEUUID getUUID() const { return NimBLEUUID(uuid_); }
+  // DasSim
+  std::string uuid_;
+  mutable notify_callback cb_;
+};
+
+class NimBLERemoteService {
+ public:
+  NimBLERemoteCharacteristic* getCharacteristic(const NimBLEUUID& uuid);
+};
+
 class NimBLEClient {
  public:
+  // The fake iPhone offers Apple Media Service while it's paired and connected.
+  NimBLERemoteService* getService(const NimBLEUUID& uuid);
   // Reading the iPhone's GAP Device Name (0x1800/0x2A00) gives its name.
   std::string getValue(const NimBLEUUID& service, const NimBLEUUID& chr);
   bool isConnected();
