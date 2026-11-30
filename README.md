@@ -8,7 +8,7 @@ device binary. M5GFX draws into an SDL2 window, and DasSim supplies the Arduino 
 underneath (Serial, Preferences, LittleFS, Wi-Fi, HTTP, WebServer, BLE, FreeRTOS tasks...) so
 firmware built on M5Unified/M5GFX compiles with no changes.
 
-![DasOrb running in DasSim](docs/window.png)
+![DasOrb's home screen running in DasSim](docs/window.png)
 
 ## Quick start
 
@@ -180,5 +180,6 @@ force-includes `<Arduino.h>` in every C++ file (an Xcode prefix header: on the w
 ## Status
 
 Early. Built and tested against DasOrb, which builds unmodified and runs its watch faces, home
-grid, settings and badge screens. Other boards would need their size and bezel added in
+screen (Recents and the app carousel), settings and badge screens. The README screenshots come
+from DasSim's own `--script` shots. Other boards would need their size and bezel added in
 `dassim_configure_panel()` (`src/DasSim.cpp`).
