@@ -14,6 +14,8 @@
 
 uint32_t millis();
 
+namespace dassim { extern std::atomic<uint32_t> g_webClientsSeen; }  // WebServer.cpp
+
 namespace {
 // What the firmware asked for, and what the fake radio is doing.
 std::recursive_mutex g_lock;
@@ -24,6 +26,8 @@ uint32_t g_joinAt = 0;
 uint8_t g_failReason = 0;
 bool g_wasUp = false;
 bool g_apOn = false;
+bool g_phoneJoined = false;      // pretend phone on the hotspot (see softAPgetStationNum)
+uint32_t g_webClientsAtAp = 0;   // web clients seen before the hotspot came up
 
 // Scan
 std::atomic<int> g_scanState{-2};  // WIFI_SCAN_FAILED = nothing yet
@@ -132,7 +136,7 @@ bool WiFiClass::mode(wifi_mode_t m) {
   startTicker();
   std::lock_guard<std::recursive_mutex> l(g_lock);
   if (!(m & WIFI_STA) && g_link != Link::Idle) { g_link = Link::Idle; }
-  if (!(m & WIFI_AP)) g_apOn = false;
+  if (!(m & WIFI_AP)) g_apOn = g_phoneJoined = false;
   g_mode = m;
   return true;
 }
@@ -210,6 +214,7 @@ bool WiFiClass::softAP(const char* ssid, const char* pass, int, int, int, bool) 
   startTicker();
   std::lock_guard<std::recursive_mutex> l(g_lock);
   g_mode = (wifi_mode_t)(g_mode | WIFI_AP);
+  if (!g_apOn) { g_phoneJoined = false; g_webClientsAtAp = dassim::g_webClientsSeen; }
   g_apOn = true;
   apSsid_ = ssid ? ssid : "";
   std::printf("[DasSim] hotspot \"%s\" is up (password \"%s\"). DasSim has no real hotspot:\n"
@@ -222,13 +227,27 @@ bool WiFiClass::softAPConfig(IPAddress local, IPAddress, IPAddress, IPAddress) {
 bool WiFiClass::softAPdisconnect(bool wifioff) {
   std::lock_guard<std::recursive_mutex> l(g_lock);
   g_apOn = false;
+  g_phoneJoined = false;
   if (wifioff) g_mode = (wifi_mode_t)(g_mode & ~WIFI_AP);
   return true;
 }
 // A "phone" counts as joined to the hotspot once a browser has talked to the
-// firmware's web server (see WebServer.cpp).
-namespace dassim { extern std::atomic<uint32_t> g_webClientsSeen; }
-uint8_t WiFiClass::softAPgetStationNum() { return g_apOn && dassim::g_webClientsSeen > 0 ? 1 : 0; }
+// firmware's web server (see WebServer.cpp) since the hotspot came up, or
+// when the window's "Join and open setup" says one did (qr_link.cpp).
+namespace dassim {
+void hotspotPhoneJoined() {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  if (!g_apOn) return;
+  if (!g_phoneJoined) std::printf("[DasSim] a phone joined hotspot \"%s\" (pretend)\n", WiFi.softAPSSID().c_str());
+  std::fflush(stdout);
+  g_phoneJoined = true;
+}
+std::string macLanIpString() { return macLanIp().toString().c_str(); }
+}  // namespace dassim
+uint8_t WiFiClass::softAPgetStationNum() {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  return g_apOn && (g_phoneJoined || dassim::g_webClientsSeen != g_webClientsAtAp) ? 1 : 0;
+}
 
 wifi_event_id_t WiFiClass::onEvent(WiFiEventCb cb, arduino_event_id_t ev) {
   std::lock_guard<std::recursive_mutex> l(g_lock);

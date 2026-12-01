@@ -81,6 +81,23 @@ EDITS = [
     ("M5GFX", "lgfx/utility/lgfx_qrcode.c",
      "    return qrcode->modules[offset >> 3] & (1 << (7 - (offset & 0x07)));\n",
      "    return (qrcode->modules[offset >> 3] & (1 << (7 - (offset & 0x07)))) != 0; " + TAG + "\n"),
+    #    And tell DasSim what a QR code on screen says (the sidebar shows the link).
+    ("M5GFX", "lgfx/utility/lgfx_qrcode.c",
+     "    return lgfx_qrcode_initBytes(qrcode, modules, version, ecc, (uint8_t*)data, strlen(data));\n",
+     "    " + TAG + " extern void dassim_qr_seen(const char*);\n"
+     "    int8_t r = lgfx_qrcode_initBytes(qrcode, modules, version, ecc, (uint8_t*)data, strlen(data));\n"
+     "    if (r == 0) dassim_qr_seen(data);\n"
+     "    return r;\n"),
+    # 9. Whole-screen pushes and fills mark a new frame on the panel, so DasSim
+    #    can tell when a QR code has left the screen (see src/qr_link.cpp).
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "  void Panel_sdl::writeFillRectPreclipped(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, uint32_t rawcolor)\n  {\n",
+     "  void Panel_sdl::writeFillRectPreclipped(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, uint32_t rawcolor)\n  {\n"
+     "    " + TAG + " { extern void dassim_panel_write(int, int); dassim_panel_write(w, h); }\n"),
+    ("M5GFX", "lgfx/v1/platforms/sdl/Panel_sdl.inl",
+     "  void Panel_sdl::writeImage(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, pixelcopy_t* param, bool use_dma)\n  {\n",
+     "  void Panel_sdl::writeImage(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, pixelcopy_t* param, bool use_dma)\n  {\n"
+     "    " + TAG + " { extern void dassim_panel_write(int, int); dassim_panel_write(w, h); }\n"),
 ] + [
     # 5. Battery, charging and vibration come from DasSim's adjustable state.
     ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",

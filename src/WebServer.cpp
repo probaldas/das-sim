@@ -11,12 +11,39 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <mutex>
+#include <vector>
+
+#include <WiFi.h>
 
 #include "DasSim.h"
 
 uint32_t millis();
 
-namespace dassim { std::atomic<uint32_t> g_webClientsSeen{0}; }
+namespace dassim {
+std::atomic<uint32_t> g_webClientsSeen{0};
+
+// Running servers: the port the firmware asked for (on the watch) and the
+// port it really got on the Mac (80 may be taken). Newest last.
+namespace {
+struct Listening { const WebServer* server; int watchPort, macPort; };
+std::mutex g_serversLock;
+std::vector<Listening> g_servers;
+}
+void noteListening(const WebServer* s, int watchPort, int macPort) {
+  std::lock_guard<std::mutex> l(g_serversLock);
+  for (auto it = g_servers.begin(); it != g_servers.end(); ++it)
+    if (it->server == s) { g_servers.erase(it); break; }
+  if (macPort > 0) g_servers.push_back({s, watchPort, macPort});
+}
+// Where the newest server for a watch port is on the Mac, or -1 (qr_link.cpp).
+int webMacPort(int watchPort) {
+  std::lock_guard<std::mutex> l(g_serversLock);
+  for (auto it = g_servers.rbegin(); it != g_servers.rend(); ++it)
+    if (it->watchPort == watchPort) return it->macPort;
+  return -1;
+}
+}  // namespace dassim
 
 namespace {
 const char* reason(int code) {
@@ -70,13 +97,14 @@ void WebServer::begin() {
   ::listen(fd, 8);
   fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
   listenFd_ = fd;
+  dassim::noteListening(this, port_, port);
   std::printf("[DasSim] web server (port %d on the watch) is at http://localhost%s\n", port_,
               port == 80 ? "/" : (":" + std::to_string(port) + "/").c_str());
   std::fflush(stdout);
 }
 
 void WebServer::stop() {
-  if (listenFd_ >= 0) ::close(listenFd_);
+  if (listenFd_ >= 0) { ::close(listenFd_); dassim::noteListening(this, port_, -1); }
   listenFd_ = -1;
 }
 
@@ -277,6 +305,18 @@ String WebServer::headerName(int i) { return i >= 0 && i < (int)headers_.size() 
 bool WebServer::hasHeader(const String& name) { return header(name).length() > 0; }
 
 void WebServer::sendHeader(const String& name, const String& value, bool first) {
+  // Captive portals redirect to the hotspot's address (http://192.168.4.1/),
+  // which the Mac can't reach: send the browser to this server instead.
+  std::string ap = "http://" + std::string(WiFi.softAPIP().toString().c_str());
+  std::string v = value.c_str();
+  if (lower(name.c_str()) == "location" && v.rfind(ap, 0) == 0 && (v.size() == ap.size() || v[ap.size()] == '/')) {
+    int mac = dassim::webMacPort(port_);
+    std::string to = "http://localhost" + (mac == 80 || mac <= 0 ? std::string() : ":" + std::to_string(mac));
+    String moved((to + v.substr(ap.size())).c_str());
+    if (first) respHeaders_.insert(respHeaders_.begin(), {name.c_str(), moved.c_str()});
+    else respHeaders_.push_back({name.c_str(), moved.c_str()});
+    return;
+  }
   if (first) respHeaders_.insert(respHeaders_.begin(), {name.c_str(), value.c_str()});
   else respHeaders_.push_back({name.c_str(), value.c_str()});
 }
