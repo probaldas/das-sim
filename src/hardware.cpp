@@ -6,15 +6,21 @@
 
 #include "DasSim.h"
 
+namespace dassim {
+time_t worldNow();     // clock.cpp
+time_t rtcBootNow();
+}
+
 namespace m5 {
-// RTC on the Mac clock. The chip holds whatever the firmware sets (normally
-// UTC); DasSim keeps that as an offset from the Mac's clock.
+// RTC on the Mac clock (shifted by --off-for and --rtc-error, see clock.cpp).
+// The chip holds whatever the firmware sets (normally UTC); DasSim keeps that
+// as an offset from what the chip read at boot.
 class RTC_DasSim : public RTC_Base {
  public:
   RTC_DasSim() : RTC_Base(0x32) {}
   bool begin(I2C_Class*) override { return true; }
   bool getDateTime(rtc_date_t* date, rtc_time_t* time) const override {
-    time_t t = ::time(nullptr) + offset_.load();
+    time_t t = dassim::rtcBootNow() + offset_.load();
     tm u;
     gmtime_r(&t, &u);
     if (date) { date->year = (int16_t)(u.tm_year + 1900); date->month = (int8_t)(u.tm_mon + 1); date->date = (int8_t)u.tm_mday; date->weekDay = (int8_t)u.tm_wday; }
@@ -29,9 +35,10 @@ class RTC_DasSim : public RTC_Base {
     tm u{};
     u.tm_year = d.year - 1900; u.tm_mon = d.month - 1; u.tm_mday = d.date;
     u.tm_hour = t.hours; u.tm_min = t.minutes; u.tm_sec = t.seconds;
-    offset_ = (long)(timegm(&u) - ::time(nullptr));
-    if (offset_ > 2 || offset_ < -2)
-      std::printf("[DasSim] RTC set %ld s away from the Mac's clock\n", offset_.load());
+    time_t set = timegm(&u);
+    offset_ = (long)(set - dassim::rtcBootNow());
+    long away = (long)(set - dassim::worldNow());
+    if (away > 2 || away < -2) std::printf("[DasSim] RTC set %ld s away from the real time\n", away);
     return true;
   }
  private:

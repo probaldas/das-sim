@@ -26,6 +26,11 @@ void installWindowEvents();  // window.cpp
 void toggleSidebar();
 void setWindowScale(float k);
 void requestWindowShot(const char* path);
+bool parseDuration(const char* s, long long* seconds);  // clock.cpp
+void setOffFor(long long seconds);
+void setRtcError(long long seconds);
+void setNtpDelayMs(long ms);
+void printClockOptions();
 
 namespace {
 State g_state;
@@ -116,6 +121,12 @@ void parseArgs(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--battery") && i + 1 < argc) g_state.batteryLevel = std::atoi(argv[++i]);
     else if (!std::strcmp(argv[i], "--charging")) g_state.charging = g_state.usbPower = true;
     else if (!std::strcmp(argv[i], "--offline")) g_state.wifiConnected = false;
+    else if ((!std::strcmp(argv[i], "--off-for") || !std::strcmp(argv[i], "--rtc-error")) && i + 1 < argc) {
+      long long s;
+      bool off = !std::strcmp(argv[i], "--off-for");
+      if (!parseDuration(argv[++i], &s)) { std::fprintf(stderr, "DasSim: %s wants a duration like 6h, 90m, -2h\n", argv[i - 1]); std::exit(2); }
+      if (off) setOffFor(s); else setRtcError(s);
+    } else if (!std::strcmp(argv[i], "--ntp-delay") && i + 1 < argc) setNtpDelayMs(std::atol(argv[++i]));
     else if (!std::strcmp(argv[i], "--screenshot-at") && i + 2 < argc) {
       g_shotAtMs = std::atol(argv[++i]);
       g_shotPath = argv[++i];
@@ -133,6 +144,10 @@ void parseArgs(int argc, char** argv) {
           "  --battery <0-100>         starting battery level\n"
           "  --charging                start on USB power\n"
           "  --offline                 start with Wi-Fi unavailable\n"
+          "  --off-for <time>          pretend the watch was off this long (6h, 90m, 2d):\n"
+          "                            the world and the RTC run that far ahead of the Mac\n"
+          "  --rtc-error <time>        the RTC reads this far off at boot (-2h = early)\n"
+          "  --ntp-delay <ms>          the time server answers this long after it's asked\n"
           "  --script <file>           scripted taps, swipes, buttons, screenshots\n"
           "  --scale <x>               window size, 1 = real pixels (default)\n"
           "  --screenshot-at <ms> <f>  save a screenshot after <ms>\n"
@@ -143,6 +158,7 @@ void parseArgs(int argc, char** argv) {
   }
   clampBattery();
   mkdirs(dataDir());
+  printClockOptions();
 }
 
 void onFirmwareStart() {

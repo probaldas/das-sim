@@ -96,6 +96,9 @@ Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything
 --battery <0-100>         starting battery level
 --charging                start on USB power
 --offline                 start with no Wi-Fi network
+--off-for <time>          pretend the watch was off this long since the last run (6h, 90m, 2d)
+--rtc-error <time>        the RTC reads this far off at boot (-2h = two hours early)
+--ntp-delay <ms>          the time server answers this long after the firmware asks
 --script <file>           scripted taps, swipes, buttons and screenshots
 --screenshot-at <ms> <f>  save a screenshot after <ms>
 --scale <x>               window size, 1 = real pixels (default)
@@ -105,6 +108,21 @@ Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything
 
 The default data folder is `~/Library/Application Support/DasSim/<app>/`. Delete it for a factory
 reset. Think of it as the app container the iOS Simulator keeps per app.
+
+## Testing a long power-off
+
+The watch has three clocks: the real time, the RTC chip (keeps counting while the watch is off) and
+the system clock (`time()`, reset at every boot, set from the RTC and then from NTP). By default
+they all follow the Mac. To see what firmware does after hours switched off, run once so it saves
+its state, quit, then run again with the world moved on:
+
+```bash
+.pio/build/sim/program                                  # run 1: saves state, quit
+.pio/build/sim/program --off-for 6h --ntp-delay 30000   # 6 hours later, NTP slow to answer
+.pio/build/sim/program --off-for 6h --rtc-error -8h     # ... and an RTC that reads 8 hours early
+```
+
+`--off-for` moves the RTC and web servers' `Date` headers too, so everything agrees on the new time.
 
 ## Scripts
 
@@ -136,7 +154,7 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 | Touch | Mouse, or scripted gestures |
 | Buttons | Keys; `digitalRead()` on the board's button pins works too |
 | RTC (`M5.Rtc`) | Fake RX8130 on the Mac clock; whatever the firmware sets is kept as an offset |
-| `time()`, time zones | The Mac clock; `setenv("TZ")`/`tzset()` work as on the watch |
+| `time()`, time zones | A pretend system clock: starts at 1970 like the ESP32, `M5.begin()` copies the RTC in, `settimeofday()` and NTP move it (never the Mac's clock); `setenv("TZ")`/`tzset()` work as on the watch |
 | Battery, charging | Adjustable (`[` `]` `C`, `--battery`, `--charging`) |
 | Vibration | Logged as `bzz` in the terminal |
 | Preferences (NVS) | One readable text file per namespace in `<data>/nvs/` |

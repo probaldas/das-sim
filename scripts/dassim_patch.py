@@ -38,6 +38,11 @@ EDITS = [
      "    if (instance == nullptr)\n    {\n      instance.reset(new PCF8563_Class(",
      "    " + TAG + " if (instance == nullptr) { extern RTC_Base* dassim_create_rtc(void); instance.reset(dassim_create_rtc()); }\n"
      "    if (instance == nullptr)\n    {\n      instance.reset(new PCF8563_Class("),
+    # 4b. M5.begin() copies the RTC into the system clock, as on the watch
+    #     (DasSim's time() is a pretend system clock, see src/clock.cpp).
+    ("M5Unified", "utility/RTC_Class.inl",
+     "  void RTC_Class::setSystemTimeFromRtc(struct timezone* tz)\n  {\n#if defined (M5UNIFIED_PC_BUILD)\n",
+     "  void RTC_Class::setSystemTimeFromRtc(struct timezone* tz)\n  {\n#if defined (M5UNIFIED_PC_BUILD) && !defined (DASSIM) " + TAG + "\n"),
     ("M5Unified", "M5Unified.inl",
      "    if (cfg.internal_rtc && In_I2C.isEnabled())",
      "    if (cfg.internal_rtc && (In_I2C.isEnabled() || true " + TAG + "))"),

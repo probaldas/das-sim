@@ -8,7 +8,20 @@
 
 #include "DasSim.h"
 
+namespace dassim { long long offForSeconds(); }  // clock.cpp
+
 namespace {
+// With --off-for, the pretend world runs ahead of the Mac, so web servers'
+// Date headers have to move with it.
+void shiftDate(std::string& date, long long by) {
+  tm t{};
+  if (!by || !strptime(date.c_str(), "%a, %d %b %Y %H:%M:%S", &t)) return;
+  time_t s = timegm(&t) + (time_t)by;
+  gmtime_r(&s, &t);
+  char buf[40];
+  strftime(buf, sizeof buf, "%a, %d %b %Y %H:%M:%S GMT", &t);
+  date = buf;
+}
 std::once_flag g_curlInit;
 std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 size_t onBody(char* p, size_t sz, size_t n, void* ud) { static_cast<std::string*>(ud)->append(p, sz * n); return sz * n; }
@@ -99,6 +112,8 @@ int HTTPClient::sendRequest(const char* method, const uint8_t* payload, size_t s
   // The ESP32 client only keeps headers you asked for with collectHeaders().
   for (auto it = respHeaders_.begin(); it != respHeaders_.end();)
     it = std::find(collect_.begin(), collect_.end(), it->first) == collect_.end() ? respHeaders_.erase(it) : std::next(it);
+  auto date = respHeaders_.find("date");
+  if (date != respHeaders_.end()) shiftDate(date->second, dassim::offForSeconds());
   return code_ = (int)status;
 }
 
