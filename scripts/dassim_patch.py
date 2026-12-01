@@ -73,6 +73,14 @@ EDITS = [
      "        render_texture(monitor.texture, monitor.frame_inner_x, monitor.frame_inner_y, _cfg.panel_width, _cfg.panel_height, angle);\n"
      "        render_texture(monitor.texture_frameimage, 0, 0, monitor.frame_width, monitor.frame_height, angle);\n"
      "        }\n"),
+    # 8. QR codes. lgfx_qrcode.c is C, and before C23 its header makes `bool`
+    #    an unsigned char, so getModule() hands C++ (where bool is 0 or 1) the
+    #    raw masked bit: 0x80, 0x40, ... Clang's C++ then tests only bit 0, so
+    #    7 of 8 dark modules come out light and the code can't be scanned.
+    #    (GCC 15 defaults to C23, where bool is real, which hides it there.)
+    ("M5GFX", "lgfx/utility/lgfx_qrcode.c",
+     "    return qrcode->modules[offset >> 3] & (1 << (7 - (offset & 0x07)));\n",
+     "    return (qrcode->modules[offset >> 3] & (1 << (7 - (offset & 0x07)))) != 0; " + TAG + "\n"),
 ] + [
     # 5. Battery, charging and vibration come from DasSim's adjustable state.
     ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",
