@@ -52,6 +52,10 @@ struct DasSimApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ note: Notification) {
+        MainActor.assumeIsolated { Launcher.current?.shutdown() }
+    }
+
     func applicationDidFinishLaunching(_ note: Notification) {
         // `DasSim.app/Contents/MacOS/DasSim --snapshot <dir>` saves a PNG of each
         // window state and quits (for READMEs and checking the layout).
@@ -150,12 +154,15 @@ final class Launcher: ObservableObject {
     @Published var showLog = false
 
     private var process: Process?
+    private var quitting = false
+    static weak var current: Launcher?
     private var tools: Tools?
     private let defaultsKey = "firmwareFolder"
 
     var isBusy: Bool { phase == .building }
 
     func start() {
+        Self.current = self
         guard firmware == nil, phase == .welcome else { return }
         // Hold Option while opening DasSim to pick another folder.
         let optionHeld = NSEvent.modifierFlags.contains(.option)
@@ -174,8 +181,15 @@ final class Launcher: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose the folder that holds your firmware's platformio.ini"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        use(url)
+        // A sheet, not runModal(): a modal loop would hold up Quit (⌘Q, Apple Events).
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK, let url = panel.url { self.use(url) }
+        }
+        if let window = NSApp.windows.first(where: { $0.isVisible }) {
+            panel.beginSheetModal(for: window, completionHandler: done)
+        } else {
+            panel.begin(completionHandler: done)
+        }
     }
 
     func use(_ url: URL) {
@@ -190,7 +204,9 @@ final class Launcher: ObservableObject {
                 let alert = NSAlert()
                 alert.messageText = "No platformio.ini in “\(url.lastPathComponent)”"
                 alert.informativeText = "DasSim builds PlatformIO projects for the M5Stack StopWatch. Choose the folder that holds platformio.ini."
-                alert.runModal()
+                if let window = NSApp.windows.first(where: { $0.isVisible }) {
+                    alert.beginSheetModal(for: window)
+                }
                 return
             }
         }
@@ -200,7 +216,26 @@ final class Launcher: ObservableObject {
     }
 
     func stop() {
-        process?.terminate()
+        if let p = process { Self.terminateTree(p.processIdentifier) }
+    }
+
+    /// Quitting DasSim mid-build stops the build too, instead of leaving pio running.
+    func shutdown() {
+        quitting = true
+        stop()
+    }
+
+    /// SIGTERM to a process and everything it started (pio → scons → clang).
+    nonisolated static func terminateTree(_ pid: pid_t) {
+        var all: [pid_t] = [pid]
+        var i = 0
+        while i < all.count {
+            let kids = Tools.run("/usr/bin/pgrep", ["-P", String(all[i])])?
+                .split(separator: "\n").compactMap { pid_t($0) } ?? []
+            all += kids
+            i += 1
+        }
+        for p in all.reversed() { kill(p, SIGTERM) }
     }
 
     func build() {
@@ -227,6 +262,7 @@ final class Launcher: ObservableObject {
                     if phase == .building { fail("Build failed") }
                     return
                 }
+                if quitting { return }
                 status = "Starting \(fw.name)…"
                 try await Runner.launch(fw)
                 phase = .launched
