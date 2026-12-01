@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <string>
 
+#include "qr_link.h"
+
 namespace dassim::ui {
 
 // Stage = the area around the device; the sidebar sits to its right.
@@ -30,6 +32,8 @@ enum Hit : int {
   // Fake iPhone card (and the now-playing pill when the sidebar is hidden).
   kHitPhonePair, kHitPhoneCancel, kHitPhonePlay, kHitPhonePrev, kHitPhoneNext,
   kHitPhoneVolDown, kHitPhoneVolUp, kHitNowPlaying,
+  // QR code card (and the Open QR link pill when the sidebar is hidden).
+  kHitQrOpen, kHitQrCopy,
 };
 
 inline bool isButtonHit(int h) { return h == kHitBtnA || h == kHitBtnB || h == kHitBtnP; }
@@ -64,12 +68,16 @@ struct View {
   int active = kHitNone;  // mouse is down on it
   PhoneCard phoneCard;
   float scroll = 0;       // sidebar scrolled down by this much (layout units)
+  qr::Info qr;            // the QR code on screen, if any
+  bool copied = false;    // "Copied ✓" for a moment after Copy link
+  bool opened = false;    // "Opened in your browser" toast
 
   bool operator==(const View& o) const {
     return sidebar == o.sidebar && battery == o.battery && charging == o.charging && wifi == o.wifi &&
            phone == o.phone && pressed[0] == o.pressed[0] && pressed[1] == o.pressed[1] &&
            pressed[2] == o.pressed[2] && hover == o.hover && active == o.active &&
-           phoneCard == o.phoneCard && scroll == o.scroll;
+           phoneCard == o.phoneCard && scroll == o.scroll && qr == o.qr && copied == o.copied &&
+           opened == o.opened;
   }
   bool operator!=(const View& o) const { return !(*this == o); }
 };

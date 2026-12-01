@@ -187,7 +187,7 @@ const std::vector<Row>& rows() {
     y -= 4;
     add(Row::BatteryBar, kHitBatteryBar, nullptr, nullptr, 12);
     add(Row::Toggle, kHitCharging, "Charging", "C", 30);
-    add(Row::Toggle, kHitWifi, "Wi-Fi network", "W", 30);
+    add(Row::Toggle, kHitWifi, "Wi-Fi network", "W", 38);  // with "Uses your Mac's connection"
     add(Row::Toggle, kHitPhone, "iPhone (Bluetooth)", "I", 30);
     y += 16;
     add(Row::Heading, kHitNone, "TOOLS", nullptr, 16);
@@ -208,7 +208,7 @@ bool inRect(CGRect r, float x, float y) {
 // ---- text --------------------------------------------------------------------
 
 struct Fonts {
-  CTFontRef body, bold, small, heading, cap, capSmall, code;
+  CTFontRef body, bold, small, heading, cap, capSmall, code, mono;
 };
 const Fonts& fonts() {
   static Fonts f = [] {
@@ -223,7 +223,7 @@ const Fonts& fonts() {
     f.capSmall = CTFontCreateCopyWithSymbolicTraits(mono, 10, nullptr, kCTFontTraitBold, kCTFontTraitBold);
     if (!f.capSmall) f.capSmall = CTFontCreateCopyWithAttributes(mono, 10, nullptr, nullptr);
     f.code = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem, 30, nullptr);
-    CFRelease(mono);
+    f.mono = mono;  // kept: links in the QR code card
     return f;
   }();
   return f;
@@ -584,11 +584,112 @@ float phoneCard(const CardCtx& k, float y) {
   return cy - top;
 }
 
+// ---- QR code card ----
+// While the emulated screen shows a QR code: what it opens, and buttons to
+// open or copy it (src/qr_link.cpp does the work).
+
+size_t utf8Next(const std::string& s, size_t i) {
+  ++i;
+  while (i < s.size() && ((unsigned char)s[i] & 0xC0) == 0x80) ++i;
+  return i;
+}
+
+// Breaks text anywhere (links have no spaces) into at most maxLines lines of
+// `width`; the last ends in "…" if the text didn't fit.
+std::vector<std::string> wrapChars(const std::string& s, CTFontRef font, float width, int maxLines) {
+  std::vector<std::string> out;
+  size_t start = 0;
+  while (start < s.size() && (int)out.size() < maxLines) {
+    size_t end = start;
+    while (end < s.size()) {
+      size_t next = utf8Next(s, end);
+      if (textWidth(s.substr(start, next - start).c_str(), font) > width) break;
+      end = next;
+    }
+    if (end >= s.size()) { out.push_back(s.substr(start)); break; }
+    if (end == start) end = utf8Next(s, start);
+    if ((int)out.size() == maxLines - 1) {  // last line: trim until the ellipsis fits
+      size_t cut = end;
+      while (cut > start && textWidth((s.substr(start, cut - start) + "\xE2\x80\xA6").c_str(), font) > width) {
+        do { --cut; } while (cut > start && ((unsigned char)s[cut] & 0xC0) == 0x80);
+      }
+      out.push_back(s.substr(start, cut - start) + "\xE2\x80\xA6");
+      break;
+    }
+    out.push_back(s.substr(start, end - start));
+    start = end;
+  }
+  return out;
+}
+
+float qrCard(const CardCtx& k, float y) {
+  const qr::Info& q = k.v.qr;
+  if (q.kind == qr::Kind::None) return 0;
+  const Fonts& f = fonts();
+  CGContextRef c = k.c;
+  const float w = kCardR - kCardL;
+  float top = y, cy = y + 12;
+  if (c) {  // the frame first: measure (no context), then draw on top of it
+    float h = qrCard(CardCtx{nullptr, k.v, 0, 0, nullptr}, y);
+    CGRect r = CGRectMake(kCardX0, top, kCardX1 - kCardX0, h);
+    fillRound(c, r, 10, Color(0x26262B));
+    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(0x3A3A40), 1);
+  }
+  bool wifi = q.kind == qr::Kind::Wifi, url = q.kind == qr::Kind::Url;
+  if (c) {
+    fillCircle(c, kCardL + 4, cy + 6, 4, Color(kBrandYellow));
+    text(c, wifi ? "WI-FI SETUP ON SCREEN" : "QR CODE ON SCREEN", f.heading, Color(0x8A8A8E), kCardL + 14, cy + 10,
+         0, 0.7f);
+  }
+  cy += 22;
+  if (c) text(c, wifi ? "The watch's setup hotspot" : url ? "The QR code opens" : "The QR code says", f.small,
+              Color(0x8A8A8E), kCardL, cy + 12);
+  cy += 18;
+  if (wifi) {
+    const std::pair<const char*, std::string> fields[] = {
+        {"Network", q.ssid}, {"Password", q.password.empty() ? "(none)" : q.password}};
+    for (auto& [name, value] : fields) {
+      if (c) {
+        text(c, name, f.small, Color(0x8A8A8E), kCardL, cy + 13);
+        textFit(c, value.c_str(), f.mono, Color(0xFFFFFF), kCardL + 64, cy + 13, w - 64);
+      }
+      cy += 18;
+    }
+  } else {
+    for (const std::string& line : wrapChars(q.shown, f.mono, w, url ? 2 : 3)) {
+      if (c) text(c, line.c_str(), f.mono, Color(0xFFFFFF), kCardL, cy + 12);
+      cy += 16;
+    }
+  }
+  cy += 10;
+  if (url || wifi) {
+    cardButton(k, CGRectMake(kCardL, cy, w, 30), kHitQrOpen, true, kNoIcon,
+               wifi ? "Join and open setup \xE2\x86\x97" : "Open in browser \xE2\x86\x97", "O");
+    cy += 30 + 6;
+  }
+  if (!wifi) {
+    cardButton(k, CGRectMake(kCardL, cy, w, 30), kHitQrCopy, false, kNoIcon,
+               k.v.copied ? "Copied \xE2\x9C\x93" : url ? "Copy link" : "Copy text", "L");
+    cy += 30 + 6;
+  }
+  const char* note = wifi ? "Opens the watch's Wi-Fi page in your browser. Pick any network there: the sim says it "
+                            "joined and uses your Mac's connection."
+                   : !url  ? nullptr
+                   : q.local ? "Served by DasSim on your Mac. A phone on your Wi-Fi can scan it too."
+                             : "Opens the web page in your browser.";
+  if (note) cy += 2 + wrapped(c, {{note, 0x8A8A8E}}, f.small, kCardL, cy, w, 15);
+  else cy -= 6;
+  cy += 12;
+  return cy - top;
+}
+
 // All the cards, from `y` (layout units, before scrolling). Returns where the
-// rows below them start.
+// rows below them start. The QR code card goes first: it's what you came for.
 float sidebarCards(const CardCtx& k, float y) {
-  float h = phoneCard(k, y);
-  if (h > 0) y += h + 16;
+  for (auto card : {qrCard, phoneCard}) {
+    float h = card(k, y);
+    if (h > 0) y += h + 16;
+  }
   return y;
 }
 
@@ -612,6 +713,36 @@ void drawNowPlaying(CGContextRef c, const View& v) {
   textFit(c, v.phoneCard.title.c_str(), fonts().body, Color(0xDDDDDD), r.origin.x + 28, r.origin.y + 20.5f,
           r.size.width - 28 - cw - 14);
   keycapAt(c, r.origin.x + r.size.width - 6 - cw, r.origin.y + 5, "space");
+}
+
+// The yellow "Open QR link" pill when the sidebar is hidden, left of the
+// other pills.
+bool showQrPill(const View& v) { return v.qr.kind == qr::Kind::Url || v.qr.kind == qr::Kind::Wifi; }
+const char* qrPillLabel(const View& v) { return v.qr.kind == qr::Kind::Wifi ? "Join watch Wi-Fi" : "Open QR link"; }
+CGRect qrPillRect(const View& v) {
+  float w = 14 + textWidth(qrPillLabel(v), fonts().bold) + 10 + kCap + 6;
+  float right = (showNowPlaying(v) ? nowPlayingRect() : showSidebarRect()).origin.x - 8;
+  return CGRectMake(right - w, 16, w, 32);
+}
+
+void drawQrPill(CGContextRef c, const View& v) {
+  CGRect r = qrPillRect(v);
+  bool hot = v.hover == kHitQrOpen || v.active == kHitQrOpen;
+  fillRound(c, r, r.size.height / 2, Color(v.active == kHitQrOpen ? 0xD98708 : hot ? 0xFFB23F : kBrandYellow));
+  text(c, qrPillLabel(v), fonts().bold, Color(0x000000), r.origin.x + 14, r.origin.y + 20.5f);
+  keycap(c, capRect(r.origin.x + r.size.width - 6, r.origin.y + 5), "O");
+}
+
+// "Opened in your browser", briefly, at the bottom of the stage.
+void drawToast(CGContextRef c, const char* msg) {
+  float w = textWidth(msg, fonts().body) + 32;
+  CGRect r = CGRectMake(kStageW / 2 - w / 2, kStageH - 18 - 32, w, 32);
+  CGContextSaveGState(c);
+  shadow(c, 0, 2, 10, Color(0x000000, 0.5f));
+  fillRound(c, r, 16, Color(0x2C2C30));
+  CGContextRestoreGState(c);
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 16, Color(0xFFFFFF, 0.12f), 1);
+  text(c, msg, fonts().body, Color(0xEEEEEE), kStageW / 2, r.origin.y + 20.5f, 1);
 }
 
 void drawSidebar(CGContextRef c, const View& v) {
@@ -665,9 +796,14 @@ void drawSidebar(CGContextRef c, const View& v) {
       }
       case Row::Toggle: {
         bool on = r.hit == kHitCharging ? v.charging : r.hit == kHitWifi ? v.wifi : v.phone;
-        text(c, r.label, f.body, Color(0xDDDDDD), kSideX0, base);
-        toggleSwitch(c, kSideX1 - kCap - 10 - 30, mid - 9, on);
-        keycap(c, capRect(kSideX1, mid - kCap / 2), r.key);
+        float line = mid;  // the label's line; the Wi-Fi row has a second one under it
+        if (r.hit == kHitWifi) {
+          line = mid - 6;
+          text(c, v.wifi ? "Uses your Mac's connection" : "No network", f.small, Color(0x77777C), kSideX0, mid + 14);
+        }
+        text(c, r.label, f.body, Color(0xDDDDDD), kSideX0, line + 4.5f);
+        toggleSwitch(c, kSideX1 - kCap - 10 - 30, line - 9, on);
+        keycap(c, capRect(kSideX1, line - kCap / 2), r.key);
         break;
       }
       case Row::Tool:
@@ -724,6 +860,7 @@ Hit hitTest(const View& v, float x, float y, float* fraction) {
   }
   if (!v.sidebar) {
     if (showNowPlaying(v) && inRect(nowPlayingRect(), x, y)) return kHitNowPlaying;
+    if (showQrPill(v) && inRect(qrPillRect(v), x, y)) return kHitQrOpen;
     return inRect(showSidebarRect(), x, y) ? kHitShowSidebar : kHitNone;
   }
   if (x < kStageW) return kHitNone;
@@ -772,7 +909,9 @@ void renderChrome(const View& v, uint32_t* pixels, int w, int h, float scale) {
   } else {
     drawShowSidebarButton(c, v);
     if (showNowPlaying(v)) drawNowPlaying(c, v);
+    if (showQrPill(v)) drawQrPill(c, v);
   }
+  if (v.opened) drawToast(c, "Opened in your browser");
   CGContextRelease(c);
 }
 

@@ -75,6 +75,9 @@ View currentView() {
   v.hover = g_hover;
   v.active = g_active;
   blePhoneCard(&v.phoneCard);
+  v.qr = qr::current();
+  v.copied = v.qr.kind != qr::Kind::None && qr::recentlyCopied();
+  v.opened = qr::recentlyOpened();
   // Keep the sidebar scroll inside its content (cards come and go).
   float maxScroll = std::fmax(0.0f, sidebarContentHeight(v) - kLayoutH);
   g_scroll = std::fmin(maxScroll, std::fmax(0.0f, g_scroll));
@@ -121,6 +124,8 @@ void click(int hit) {
     case kHitPhoneNext: simKey(SDLK_PERIOD); break;
     case kHitPhoneVolDown: simKey(SDLK_MINUS); break;
     case kHitPhoneVolUp: simKey(SDLK_EQUALS); break;
+    case kHitQrOpen: simKey(SDLK_o); break;
+    case kHitQrCopy: simKey(SDLK_l); break;
     default: break;
   }
 }

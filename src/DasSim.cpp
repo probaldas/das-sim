@@ -1,5 +1,6 @@
 // DasSim core: fake hardware state, keyboard controls, window shape, screenshots.
 #include "DasSim.h"
+#include "qr_link.h"
 
 #include <M5Unified.h>
 #include <SDL.h>
@@ -104,6 +105,9 @@ void simKey(int sym) {
     case SDLK_COMMA:    blePhoneMedia(4); break;  // previous
     case SDLK_EQUALS:   blePhoneMedia(5); break;  // volume up
     case SDLK_MINUS:    blePhoneMedia(6); break;  // volume down
+    // The QR code on screen: open its link (never automatic), or copy it.
+    case SDLK_o: qr::open(); break;
+    case SDLK_l: qr::copy(); break;
     default: break;
   }
 }
