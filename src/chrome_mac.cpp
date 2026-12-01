@@ -12,6 +12,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <tuple>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -205,7 +208,7 @@ bool inRect(CGRect r, float x, float y) {
 // ---- text --------------------------------------------------------------------
 
 struct Fonts {
-  CTFontRef body, bold, small, heading, cap;
+  CTFontRef body, bold, small, heading, cap, capSmall, code;
 };
 const Fonts& fonts() {
   static Fonts f = [] {
@@ -217,6 +220,9 @@ const Fonts& fonts() {
     CTFontRef mono = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, 12, nullptr);
     f.cap = CTFontCreateCopyWithSymbolicTraits(mono, 12, nullptr, kCTFontTraitBold, kCTFontTraitBold);
     if (!f.cap) f.cap = (CTFontRef)CFRetain(mono);
+    f.capSmall = CTFontCreateCopyWithSymbolicTraits(mono, 10, nullptr, kCTFontTraitBold, kCTFontTraitBold);
+    if (!f.capSmall) f.capSmall = CTFontCreateCopyWithAttributes(mono, 10, nullptr, nullptr);
+    f.code = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem, 30, nullptr);
     CFRelease(mono);
     return f;
   }();
@@ -343,8 +349,278 @@ void toggleSwitch(CGContextRef c, float x, float y, bool on) {
   fillCircle(c, on ? x + 21 : x + 9, y + 9, 7, Color(0xF2F2F2));
 }
 
+// ---- sidebar cards -----------------------------------------------------------
+// Cards sit above the rows, top to bottom. Each card is one function that
+// lays itself out from `y` and returns its height (0 = not shown). The same
+// function draws (c != nullptr) and hit-tests (hit != nullptr), so drawing and
+// clicking can't disagree about where things are. A card meant for the very
+// top (e.g. a QR link card) goes first in sidebarCards().
+
+constexpr float kCardX0 = kSideX0 - 8, kCardX1 = kSideX1 + 8;  // the card's frame
+constexpr float kCardL = kCardX0 + 12, kCardR = kCardX1 - 12;  // its content
+constexpr uint32_t kBrandYellow = 0xFF9F0A;
+
+struct CardCtx {
+  CGContextRef c;    // draw into this, or nullptr to only measure / hit-test
+  const View& v;
+  float hx, hy;      // point to hit-test
+  Hit* hit;          // set when the point is on one of the card's buttons
+  bool hot(Hit h) const { return v.hover == h || v.active == h; }
+  void button(CGRect r, Hit h) const {
+    if (hit && inRect(r, hx, hy)) *hit = h;
+  }
+};
+
+float textWidth(const char* s, CTFontRef font) {
+  CTLineRef line = makeLine(s, font, Color(0xFFFFFF));
+  float w = (float)CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr);
+  CFRelease(line);
+  return w;
+}
+
+// One line, cut with "…" if it's wider than maxW.
+void textFit(CGContextRef c, const char* s, CTFontRef font, CGColorRef col, float x, float baseline, float maxW) {
+  if (!c) return;
+  CTLineRef line = makeLine(s, font, col);
+  CTLineRef ell = makeLine("\xE2\x80\xA6", font, col);
+  CTLineRef cut = CTLineCreateTruncatedLine(line, maxW, kCTLineTruncationEnd, ell);
+  CGContextSetTextMatrix(c, CGAffineTransformMakeScale(1, -1));
+  CGContextSetTextPosition(c, x, baseline);
+  CTLineDraw(cut ? cut : line, c);
+  if (cut) CFRelease(cut);
+  CFRelease(ell);
+  CFRelease(line);
+}
+
+// Word-wrapped text made of coloured runs. Returns the height used.
+float wrapped(CGContextRef c, std::vector<std::pair<std::string, uint32_t>> runs, CTFontRef font, float x,
+              float y, float width, float lineH) {
+  struct Word { std::string s; uint32_t col; bool spaceBefore; };
+  std::vector<Word> words;
+  for (auto& [s, col] : runs) {
+    size_t i = 0;
+    while (i < s.size()) {
+      bool sp = false;
+      while (i < s.size() && s[i] == ' ') { sp = true; ++i; }
+      size_t j = s.find(' ', i);
+      if (j == std::string::npos) j = s.size();
+      if (j > i) words.push_back({s.substr(i, j - i), col, sp || (!words.empty() && i > 0 && s[i - 1] == ' ')});
+      i = j;
+    }
+  }
+  float spaceW = textWidth(" ", font);
+  float cx = 0, lines = 1;
+  for (size_t i = 0; i < words.size(); ++i) {
+    float w = textWidth(words[i].s.c_str(), font);
+    float gap = (cx > 0 && words[i].spaceBefore) ? spaceW : 0;
+    if (cx > 0 && cx + gap + w > width) { cx = 0; gap = 0; lines += 1; }
+    if (c) text(c, words[i].s.c_str(), font, Color(words[i].col), x + cx + gap, y + lineH * (lines - 1) + lineH - 4);
+    cx += gap + w;
+  }
+  return lines * lineH;
+}
+
+// A keycap as wide as its label needs ("esc", "return", "space").
+float capWidth(const char* label) { return std::strlen(label) <= 1 ? kCap : textWidth(label, fonts().capSmall) + 12; }
+void keycapAt(CGContextRef c, float x, float y, const char* label) {
+  if (std::strlen(label) <= 1) { keycap(c, CGRectMake(x, y, kCap, kCap), label); return; }
+  CGRect r = CGRectMake(x, y, capWidth(label), kCap);
+  fillRound(c, r, 5, Color(0x55555C));
+  fillRound(c, CGRectMake(r.origin.x + 1, r.origin.y + 1, r.size.width - 2, r.size.height - 3), 4, Color(0x3A3A40));
+  text(c, label, fonts().capSmall, Color(0xFFFFFF), r.origin.x + r.size.width / 2, r.origin.y + 14.5f, 1);
+}
+
+enum Icon { kNoIcon, kIconPlay, kIconPause, kIconPrev, kIconNext };
+void icon(CGContextRef c, Icon i, float x, float cy, CGColorRef col) {  // 12 wide, centred on cy
+  CGContextSetFillColorWithColor(c, col);
+  auto tri = [&](float x0, float x1) {  // pointing right if x1 > x0
+    CGContextMoveToPoint(c, x0, cy - 6);
+    CGContextAddLineToPoint(c, x1, cy);
+    CGContextAddLineToPoint(c, x0, cy + 6);
+    CGContextClosePath(c);
+    CGContextFillPath(c);
+  };
+  switch (i) {
+    case kIconPlay: tri(x + 1, x + 11); break;
+    case kIconPause:
+      CGContextFillRect(c, CGRectMake(x + 1.5f, cy - 6, 3.5f, 12));
+      CGContextFillRect(c, CGRectMake(x + 7, cy - 6, 3.5f, 12));
+      break;
+    case kIconPrev: CGContextFillRect(c, CGRectMake(x, cy - 6, 2, 12)); tri(x + 12, x + 2); break;
+    case kIconNext: tri(x, x + 10); CGContextFillRect(c, CGRectMake(x + 10, cy - 6, 2, 12)); break;
+    default: break;
+  }
+}
+
+// Button: [icon] [label] [keycap], centred. Primary = brand yellow.
+void cardButton(const CardCtx& k, CGRect r, Hit h, bool primary, Icon ic, const char* label, const char* cap) {
+  k.button(r, h);
+  CGContextRef c = k.c;
+  if (!c) return;
+  bool hot = k.hot(h), down = k.v.active == h;
+  uint32_t bg = primary ? (down ? 0xD98708 : hot ? 0xFFB23F : kBrandYellow) : (down ? 0x2E2E33 : hot ? 0x48484F : 0x3A3A40);
+  fillRound(c, r, 8, Color(bg));
+  uint32_t fg = primary ? 0x000000 : 0xF2F2F2;
+  float iw = ic != kNoIcon ? 12 : 0, lw = label ? textWidth(label, fonts().bold) : 0, cw = cap ? capWidth(cap) : 0;
+  float gap = 7;
+  float total = iw + lw + cw + gap * ((iw > 0) + (lw > 0) + (cw > 0) - 1);
+  float x = r.origin.x + (r.size.width - total) / 2, mid = r.origin.y + r.size.height / 2;
+  if (iw > 0) { icon(c, ic, x, mid, Color(fg)); x += iw + gap; }
+  if (lw > 0) { text(c, label, fonts().bold, Color(fg), x, mid + 4.5f); x += lw + gap; }
+  if (cw > 0) keycapAt(c, x, mid - kCap / 2, cap);
+}
+
+std::string mmss(int s) {
+  char b[16];
+  snprintf(b, sizeof(b), "%d:%02d", s / 60, s % 60);
+  return b;
+}
+
+// "FAKE IPHONE": what the fake iPhone shows while it's on (key I).
+float phoneCard(const CardCtx& k, float y) {
+  const PhoneCard& p = k.v.phoneCard;
+  if (p.mode == PhoneCard::Hidden) return 0;
+  const Fonts& f = fonts();
+  CGContextRef c = k.c;
+  const float w = kCardR - kCardL;
+  float top = y, cy = y + 12;
+  if (c) {  // the frame first: measure (no context), then draw on top of it
+    float h = phoneCard(CardCtx{nullptr, k.v, 0, 0, nullptr}, y);
+    CGRect r = CGRectMake(kCardX0, top, kCardX1 - kCardX0, h);
+    fillRound(c, r, 10, Color(0x26262B));
+    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(0x3A3A40), 1);
+  }
+
+  // Header.
+  uint32_t dot = p.mode == PhoneCard::Connected ? 0x30D158 : 0x0A84FF;
+  if (c) {
+    fillCircle(c, kCardL + 4, cy + 6, 4, Color(dot));
+    text(c, "FAKE IPHONE", f.heading, Color(0x8A8A8E), kCardL + 14, cy + 10, 0, 0.7f);
+  }
+  cy += 22;
+
+  if (p.mode == PhoneCard::Connecting) {
+    if (c) text(c, "Connecting\xE2\x80\xA6", f.body, Color(0xBBBBBB), kCardL, cy + 13);
+    cy += 22;
+  } else if (p.mode == PhoneCard::Pairing) {
+    if (c) text(c, "Bluetooth Pairing Request", f.bold, Color(0xFFFFFF), kCardL, cy + 13);
+    cy += 20;
+    std::string ask = "\xE2\x80\x9C" + p.watchName + "\xE2\x80\x9D would like to pair. Code:";
+    cy += wrapped(c, {{ask, 0xBBBBBB}}, f.small, kCardL, cy, w, 15) + 4;
+    char code[16];
+    snprintf(code, sizeof(code), "%03u %03u", p.code / 1000, p.code % 1000);
+    if (c) text(c, code, f.code, Color(0xFFFFFF), (kCardL + kCardR) / 2, cy + 30, 1, 1.5f);
+    cy += 42;
+    if (p.phoneAccepted) {
+      if (c) text(c, "Waiting for the watch\xE2\x80\xA6", f.small, Color(0x8A8A8E), (kCardL + kCardR) / 2, cy + 18, 1);
+      cy += 30;
+    } else {
+      float bw = (w - 8) / 2;
+      cardButton(k, CGRectMake(kCardL, cy, bw, 30), kHitPhonePair, true, kNoIcon, "Pair", "return");
+      cardButton(k, CGRectMake(kCardR - bw, cy, bw, 30), kHitPhoneCancel, false, kNoIcon, "Cancel", "esc");
+      cy += 30;
+    }
+    cy += 10;
+    cy += wrapped(c, {{"This is what the iPhone would show. Tap Yes on the watch too.", 0x77777C}}, f.small, kCardL,
+                  cy, w, 15);
+  } else {  // Connected
+    if (c) text(c, "DasSim iPhone \xC2\xB7 Connected", f.body, Color(0xDDDDDD), kCardL, cy + 13);
+    cy += 24;
+    if (!p.hasSong) {
+      if (c) text(c, "Not playing", f.bold, Color(0xFFFFFF), kCardL, cy + 13);
+      cy += 18;
+      std::string ready = std::to_string(p.songs) + " songs ready";
+      if (c) text(c, ready.c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 12);
+      cy += 22;
+      cardButton(k, CGRectMake(kCardL, cy, w, 30), kHitPhonePlay, true, kIconPlay, "Play", "space");
+      cy += 30;
+    } else {
+      textFit(c, p.title.c_str(), f.bold, Color(0xFFFFFF), kCardL, cy + 13, w);
+      cy += 18;
+      textFit(c, p.artist.c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 12, w);
+      cy += 22;
+      if (c) {
+        fillRound(c, CGRectMake(kCardL, cy, w, 4), 2, Color(0x3A3A40));
+        float frac = p.duration > 0 ? std::fmin(1.0f, (float)p.elapsed / p.duration) : 0;
+        if (frac > 0) fillRound(c, CGRectMake(kCardL, cy, std::fmax(4.0f, w * frac), 4), 2, Color(0xF2F2F2));
+        text(c, mmss(p.elapsed).c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 18);
+        text(c, ("-" + mmss(std::max(0, p.duration - p.elapsed))).c_str(), f.small, Color(0x8A8A8E), kCardR,
+             cy + 18, 2);
+      }
+      cy += 26;
+      float side = 58, mid = w - 2 * side - 16;
+      cardButton(k, CGRectMake(kCardL, cy, side, 32), kHitPhonePrev, false, kIconPrev, nullptr, ",");
+      cardButton(k, CGRectMake(kCardL + side + 8, cy, mid, 32), kHitPhonePlay, true,
+                 p.playing ? kIconPause : kIconPlay, nullptr, "space");
+      cardButton(k, CGRectMake(kCardR - side, cy, side, 32), kHitPhoneNext, false, kIconNext, nullptr, ".");
+      cy += 32 + 10;
+      // Volume: [-] ====---- [=]
+      CGRect dn = CGRectMake(kCardL, cy, kCap, kCap), up = CGRectMake(kCardR - kCap, cy, kCap, kCap);
+      k.button(CGRectInset(dn, -3, -3), kHitPhoneVolDown);
+      k.button(CGRectInset(up, -3, -3), kHitPhoneVolUp);
+      if (c) {
+        for (auto [r, h, label] : {std::tuple{dn, kHitPhoneVolDown, "-"}, std::tuple{up, kHitPhoneVolUp, "="}}) {
+          if (k.hot(h)) fillRound(c, CGRectInset(r, -3, -3), 7, Color(0xFFFFFF, k.v.active == h ? 0.14f : 0.07f));
+          keycap(c, r, label);
+        }
+        float bx = kCardL + kCap + 10, bw = w - 2 * (kCap + 10);
+        fillRound(c, CGRectMake(bx, cy + 9, bw, 4), 2, Color(0x3A3A40));
+        if (p.volume > 0) fillRound(c, CGRectMake(bx, cy + 9, std::fmax(4.0f, bw * p.volume / 16.0f), 4), 2, Color(0xF2F2F2));
+      }
+      cy += kCap;
+    }
+    cy += 12;
+    if (c) {
+      CGContextSetFillColorWithColor(c, Color(0x3A3A40));
+      CGContextFillRect(c, CGRectMake(kCardL, cy, w, 1));
+    }
+    cy += 9;
+    cy += wrapped(c, {{"Not in the simulator:", kBrandYellow},
+                      {" a real iPhone, radio range and dropouts. Test those on a real StopWatch.", 0x8A8A8E}},
+                  f.small, kCardL, cy, w, 15);
+  }
+  cy += 12;
+
+  return cy - top;
+}
+
+// All the cards, from `y` (layout units, before scrolling). Returns where the
+// rows below them start.
+float sidebarCards(const CardCtx& k, float y) {
+  float h = phoneCard(k, y);
+  if (h > 0) y += h + 16;
+  return y;
+}
+
+// The rows' y offset: they're laid out from y = 20, the cards push them down.
+float rowsOffset(const View& v) {
+  CardCtx k{nullptr, v, 0, 0, nullptr};
+  return sidebarCards(k, 20) - 20;
+}
+
+// The now-playing pill next to "Show sidebar" when the sidebar is hidden.
+bool showNowPlaying(const View& v) { return v.phoneCard.mode == PhoneCard::Connected && v.phoneCard.hasSong; }
+CGRect nowPlayingRect() { return CGRectMake(kStageW - 16 - 136 - 8 - 210, 16, 210, 32); }
+
+void drawNowPlaying(CGContextRef c, const View& v) {
+  CGRect r = nowPlayingRect();
+  bool hot = v.hover == kHitNowPlaying || v.active == kHitNowPlaying;
+  fillRound(c, r, r.size.height / 2, Color(hot ? 0x34343A : 0x2A2A2E));
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), r.size.height / 2, Color(0xFFFFFF, 0.12f), 1);
+  fillCircle(c, r.origin.x + 16, r.origin.y + 16, 4.5f, Color(v.phoneCard.playing ? 0x30D158 : 0x8A8A8E));
+  float cw = capWidth("space");
+  textFit(c, v.phoneCard.title.c_str(), fonts().body, Color(0xDDDDDD), r.origin.x + 28, r.origin.y + 20.5f,
+          r.size.width - 28 - cw - 14);
+  keycapAt(c, r.origin.x + r.size.width - 6 - cw, r.origin.y + 5, "space");
+}
+
 void drawSidebar(CGContextRef c, const View& v) {
   const Fonts& f = fonts();
+  CGContextSaveGState(c);
+  CGContextClipToRect(c, CGRectMake(kStageW + 1, 0, kSidebarW - 1, kLayoutH));
+  CGContextTranslateCTM(c, 0, -v.scroll);
+  sidebarCards(CardCtx{c, v, 0, 0, nullptr}, 20);
+  CGContextTranslateCTM(c, 0, rowsOffset(v));
   for (const Row& r : rows()) {
     if (r.hit != kHitNone && r.kind != Row::BatteryBar && (v.hover == r.hit || v.active == r.hit)) {
       fillRound(c, rowRect(r), 6, Color(0xFFFFFF, v.active == r.hit ? 0.10f : 0.05f));
@@ -400,6 +676,14 @@ void drawSidebar(CGContextRef c, const View& v) {
         break;
     }
   }
+  CGContextRestoreGState(c);
+  // A thin scroll bar when the content is taller than the window.
+  float content = sidebarContentHeight(v);
+  if (content > kLayoutH + 0.5f) {
+    float barH = std::fmax(30.0f, kLayoutH * kLayoutH / content);
+    float barY = (kLayoutH - barH) * v.scroll / (content - kLayoutH);
+    fillRound(c, CGRectMake(kStageW + kSidebarW - 6, barY + 2, 3, barH - 4), 1.5f, Color(0xFFFFFF, 0.25f));
+  }
 }
 
 void drawShowSidebarButton(CGContextRef c, const View& v) {
@@ -414,6 +698,11 @@ void drawShowSidebarButton(CGContextRef c, const View& v) {
 }  // namespace
 
 // ---- public ----------------------------------------------------------------------
+
+float sidebarContentHeight(const View& v) {
+  const Row& last = rows().back();
+  return rowsOffset(v) + last.y + last.h + 20;
+}
 
 Hit hitTest(const View& v, float x, float y, float* fraction) {
   // Pills (in each pill's own rotated coordinates).
@@ -433,7 +722,16 @@ Hit hitTest(const View& v, float x, float y, float* fraction) {
       if (CGPathContainsPoint(o.blue, nullptr, d, true)) return kHitBtnB;
     }
   }
-  if (!v.sidebar) return inRect(showSidebarRect(), x, y) ? kHitShowSidebar : kHitNone;
+  if (!v.sidebar) {
+    if (showNowPlaying(v) && inRect(nowPlayingRect(), x, y)) return kHitNowPlaying;
+    return inRect(showSidebarRect(), x, y) ? kHitShowSidebar : kHitNone;
+  }
+  if (x < kStageW) return kHitNone;
+  y += v.scroll;  // sidebar content coordinates
+  Hit cardHit = kHitNone;
+  sidebarCards(CardCtx{nullptr, v, x, y, &cardHit}, 20);
+  if (cardHit != kHitNone) return cardHit;
+  y -= rowsOffset(v);
   for (const Row& r : rows()) {
     if (r.kind == Row::Battery) {
       float mid = r.y + r.h / 2;
@@ -469,7 +767,12 @@ void renderChrome(const View& v, uint32_t* pixels, int w, int h, float scale) {
   drawBackground(c, v);
   drawDevice(c, v);
   for (int i = 0; i < 3; ++i) drawPill(c, v, i);
-  if (v.sidebar) drawSidebar(c, v); else drawShowSidebarButton(c, v);
+  if (v.sidebar) {
+    drawSidebar(c, v);
+  } else {
+    drawShowSidebarButton(c, v);
+    if (showNowPlaying(v)) drawNowPlaying(c, v);
+  }
   CGContextRelease(c);
 }
 

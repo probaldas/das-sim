@@ -156,6 +156,7 @@ class NimBLEAdvertising {
   void setMinInterval(uint16_t) {}
   void setMaxInterval(uint16_t) {}
   bool setName(const std::string& n) { name_ = n; return true; }
+  const std::string& name() const { return name_; }  // DasSim: for the fake iPhone's card
   bool addServiceUUID(const NimBLEUUID&) { return true; }
   void enableScanResponse(bool) {}
   void setAppearance(uint16_t) {}

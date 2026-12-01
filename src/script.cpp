@@ -11,7 +11,8 @@
 //   +500  swipe 233 60 233 400 600   # ... over 600 ms
 //   +500  press a              # click a button: a (yellow), b (blue), p (power)
 //   +500  press b 1500         # hold a button for 1.5 s
-//   +500  key c                # same as pressing C in the window ([ ] c w i)
+//   +500  key c                # same as pressing C in the window ([ ] c w i , . - =)
+//   +500  key space            # named keys: space, return, esc
 //   +500  shot out/home.png    # save a screenshot (466x466 PNG)
 //   +500  winshot out/win.png  # save the whole window (frame, pills, sidebar)
 //   +500  mouse down 330 320   # mouse on the window: down / move / up at x y
@@ -100,7 +101,8 @@ void runScript() {
         g_button = {true, now + (uint32_t)num(1, 120), g};
       }
     } else if (c.verb == "key" && !c.args.empty()) {
-      simKey(c.args[0][0]);
+      const std::string& k = c.args[0];
+      simKey(k == "space" ? ' ' : k == "return" ? '\r' : k == "esc" ? 27 : k[0]);
     } else if (c.verb == "shot") {
       saveScreenshot(c.args.empty() ? nullptr : c.args[0].c_str());
     } else if (c.verb == "winshot" && !c.args.empty()) {

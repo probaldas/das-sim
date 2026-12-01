@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "DasSim.h"
+#include "window_ui.h"
 
 namespace {
 std::recursive_mutex g_lock;  // the "NimBLE task" lock: callbacks run one at a time
@@ -24,7 +25,12 @@ const char* kPhoneAddr = "4a:53:49:4d:00:01";
 const char* kPhoneName = "DasSim iPhone";
 const uint16_t kHandle = 1;
 NimBLEConnInfo g_conn;  // the fake phone's link (handle NONE when not connected)
-bool g_awaitingConfirm = false;
+// Pairing a new phone needs a yes on both sides, like the real thing: the
+// watch answers through injectConfirmPasskey(), the phone through the
+// sidebar card (Pair / Cancel). -1 = not answered yet.
+bool g_pairing = false;
+int g_watchAnswer = -1, g_phoneAnswer = -1;
+uint32_t g_code = 0;
 
 std::string bondsFile() { return dassim::dataDir() + "/ble_bonds.txt"; }
 void loadBonds() {
@@ -101,7 +107,7 @@ bool NimBLEServer::disconnect(uint16_t handle, uint8_t reason) {
   if (handle != kHandle || g_conn.handle == BLE_HS_CONN_HANDLE_NONE) return false;
   NimBLEConnInfo was = g_conn;
   g_conn.handle = BLE_HS_CONN_HANDLE_NONE;
-  g_awaitingConfirm = false;
+  g_pairing = false;
   onBleTask([was, reason] {
     NimBLEConnInfo c = was;
     if (auto* cb = g_server.callbacks()) cb->onDisconnect(&g_server, c, 0x200 + reason);
@@ -128,6 +134,7 @@ bool NimBLEDevice::deinit(bool) {
   std::lock_guard<std::recursive_mutex> l(g_lock);
   g_adv.stop();
   g_conn.handle = BLE_HS_CONN_HANDLE_NONE;
+  g_pairing = false;
   g_init = false;
   g_serverMade = false;
   return true;
@@ -150,8 +157,11 @@ bool NimBLEDevice::startSecurity(uint16_t handle, int*) {
   } else {
     static std::mt19937 rng{std::random_device{}()};
     uint32_t code = rng() % 1000000;
-    g_awaitingConfirm = true;
-    std::printf("[DasSim] BLE: %s shows pairing code %06u; confirm it on the watch\n", kPhoneName, code);
+    g_code = code;
+    g_pairing = true;
+    g_watchAnswer = g_phoneAnswer = -1;
+    std::printf("[DasSim] BLE: %s asks to pair, code %06u. Pair (Return) or Cancel (Esc) in the sidebar, "
+                "and confirm on the watch too\n", kPhoneName, code);
     std::fflush(stdout);
     onBleTask([code] {
       if (auto* cb = g_server.callbacks()) cb->onConfirmPassKey(g_conn, code);
@@ -159,24 +169,52 @@ bool NimBLEDevice::startSecurity(uint16_t handle, int*) {
   }
   return true;
 }
-bool NimBLEDevice::injectConfirmPasskey(const NimBLEConnInfo& info, bool accept) {
-  std::lock_guard<std::recursive_mutex> l(g_lock);
-  if (info.handle != kHandle || !g_awaitingConfirm) return false;
-  g_awaitingConfirm = false;
-  // The fake phone always taps "Pair" too.
-  onBleTask([accept] {
-    if (accept) {
+namespace {
+// Both sides answered (or one said no): finish pairing. Caller holds g_lock.
+void finishPairingIfDecided() {
+  if (!g_pairing) return;
+  bool no = g_watchAnswer == 0 || g_phoneAnswer == 0;
+  if (!no && !(g_watchAnswer == 1 && g_phoneAnswer == 1)) return;
+  g_pairing = false;
+  bool ok = !no;
+  const char* who = g_phoneAnswer == 0 ? "on the iPhone" : "on the watch";
+  onBleTask([ok, who] {
+    if (ok) {
       g_conn.encrypted = g_conn.bonded = true;
       if (!bonded(kPhoneAddr)) { g_bonds.push_back(kPhoneAddr); saveBonds(); }
       std::printf("[DasSim] BLE: paired with %s\n", kPhoneName);
     } else {
       g_conn.encrypted = g_conn.bonded = false;
-      std::printf("[DasSim] BLE: pairing rejected\n");
+      std::printf("[DasSim] BLE: pairing cancelled %s\n", who);
     }
+    std::fflush(stdout);
     if (auto* cb = g_server.callbacks()) cb->onAuthenticationComplete(g_conn);
   });
+}
+}  // namespace
+
+bool NimBLEDevice::injectConfirmPasskey(const NimBLEConnInfo& info, bool accept) {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  if (info.handle != kHandle || !g_pairing || g_watchAnswer != -1) return false;
+  g_watchAnswer = accept ? 1 : 0;
+  if (accept && g_phoneAnswer == -1)
+    std::printf("[DasSim] BLE: watch said yes; waiting for Pair on the iPhone card (Return)\n");
+  finishPairingIfDecided();
   return true;
 }
+
+namespace dassim {
+// The phone's Pair / Cancel buttons.
+void blePhoneAnswer(bool accept) {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  if (!g_pairing || g_phoneAnswer != -1) return;
+  g_phoneAnswer = accept ? 1 : 0;
+  if (accept && g_watchAnswer == -1)
+    std::printf("[DasSim] BLE: iPhone said Pair; waiting for the watch\n");
+  std::fflush(stdout);
+  finishPairingIfDecided();
+}
+}  // namespace dassim
 int NimBLEDevice::getNumBonds() { std::lock_guard<std::recursive_mutex> l(g_lock); return (int)g_bonds.size(); }
 NimBLEAddress NimBLEDevice::getBondedAddress(int i) {
   std::lock_guard<std::recursive_mutex> l(g_lock);
@@ -278,9 +316,11 @@ void amsNotify(uint8_t entity, std::vector<uint8_t> attrs) {
   });
 }
 
-void amsCommand(uint8_t cmd) {
+// A remote command: from the watch over AMS, or (fromPhone) a tap on the
+// phone itself, i.e. a button in the sidebar card.
+void amsCommand(uint8_t cmd, bool fromPhone = false) {
   const char* names[] = {"Play", "Pause", "Play/Pause", "Next", "Previous", "Volume up", "Volume down"};
-  std::printf("[DasSim] AMS: %s\n", cmd < 7 ? names[cmd] : "?");
+  std::printf("[DasSim] %s: %s\n", fromPhone ? "iPhone" : "AMS", cmd < 7 ? names[cmd] : "?");
   std::fflush(stdout);
   if (g_empty && cmd <= 2) {  // resume: the last app starts playing
     g_empty = false;
@@ -360,3 +400,42 @@ NimBLEAttValue NimBLERemoteCharacteristic::readValue(time_t*) {
   if (!amsReady() || uuid_ != kAmsAttr) return NimBLEAttValue();
   return NimBLEAttValue(amsValue(g_attrSel[0], g_attrSel[1]));
 }
+
+// ---------------------------------------------------------------- the sidebar card
+namespace dassim {
+// Media buttons on the phone's card (AMS command numbers: 2 play/pause,
+// 3 next, 4 previous, 5 volume up, 6 volume down).
+void blePhoneMedia(int cmd) {
+  std::lock_guard<std::recursive_mutex> l(g_lock);
+  if (!amsReady() || cmd < 0 || cmd > 6) return;
+  amsCommand((uint8_t)cmd, true);
+}
+
+// What the card shows. Called every frame by the window, so never wait for
+// the BLE lock: if a callback holds it, show what we had last time.
+void blePhoneCard(ui::PhoneCard* out) {
+  static ui::PhoneCard last;
+  std::unique_lock<std::recursive_mutex> l(g_lock, std::try_to_lock);
+  if (!l.owns_lock()) { *out = last; return; }
+  ui::PhoneCard p;
+  if (g_conn.handle == kHandle) {
+    p.mode = g_pairing ? ui::PhoneCard::Pairing : g_conn.encrypted ? ui::PhoneCard::Connected
+                                                                   : ui::PhoneCard::Connecting;
+    p.phoneAccepted = g_phoneAnswer == 1;
+    p.code = g_code;
+    p.watchName = g_adv.name().empty() ? g_name : g_adv.name();
+    p.hasSong = !g_empty;
+    p.playing = !g_empty && g_playing;
+    if (!g_empty) {
+      p.title = kSongs[g_song].title;
+      p.artist = kSongs[g_song].artist;
+      p.elapsed = (int)nowElapsed();
+      p.duration = (int)kSongs[g_song].duration;
+    }
+    p.volume = g_volume;
+    p.songs = (int)(sizeof(kSongs) / sizeof(kSongs[0]));
+  }
+  last = p;
+  *out = p;
+}
+}  // namespace dassim

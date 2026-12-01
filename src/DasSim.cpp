@@ -19,6 +19,8 @@
 
 namespace dassim {
 void bleTogglePhone();  // NimBLE.cpp
+void blePhoneAnswer(bool accept);
+void blePhoneMedia(int amsCommand);
 bool loadScript(const char* path);  // script.cpp
 void runScript();
 void simKey(int sym);
@@ -93,6 +95,15 @@ void simKey(int sym) {
     case SDLK_h:
       toggleSidebar();
       break;
+    // The fake iPhone's card: pairing prompt and media controls.
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: blePhoneAnswer(true); break;
+    case SDLK_ESCAPE:   blePhoneAnswer(false); break;
+    case SDLK_SPACE:    blePhoneMedia(2); break;  // play/pause
+    case SDLK_PERIOD:   blePhoneMedia(3); break;  // next
+    case SDLK_COMMA:    blePhoneMedia(4); break;  // previous
+    case SDLK_EQUALS:   blePhoneMedia(5); break;  // volume up
+    case SDLK_MINUS:    blePhoneMedia(6); break;  // volume down
     default: break;
   }
 }

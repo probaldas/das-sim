@@ -27,6 +27,7 @@ namespace dassim {
 void simKey(int sym);              // DasSim.cpp
 void setBatteryLevel(int percent);  // DasSim.cpp
 bool blePhoneConnected();           // NimBLE.cpp
+void blePhoneCard(ui::PhoneCard* out);
 
 namespace {
 using namespace ui;
@@ -44,6 +45,7 @@ float g_k = 1, g_originX = 0, g_originY = 0;
 
 // Mouse.
 int g_hover = kHitNone, g_active = kHitNone;
+float g_scroll = 0;  // sidebar scroll (layout units), clamped in currentView()
 bool g_touching = false;
 std::mutex g_touchLock;
 int g_touchX = 0, g_touchY = 0;
@@ -71,6 +73,11 @@ View currentView() {
   for (int i = 0; i < 3; ++i) v.pressed[i] = !lgfx::gpio_in(kPins[i]);  // buttons are active low
   v.hover = g_hover;
   v.active = g_active;
+  blePhoneCard(&v.phoneCard);
+  // Keep the sidebar scroll inside its content (cards come and go).
+  float maxScroll = std::fmax(0.0f, sidebarContentHeight(v) - kLayoutH);
+  g_scroll = std::fmin(maxScroll, std::fmax(0.0f, g_scroll));
+  v.scroll = g_sidebarShown ? std::round(g_scroll) : 0;
   return v;
 }
 
@@ -105,6 +112,14 @@ void click(int hit) {
     case kHitScreenshot: simKey(SDLK_s); break;
     case kHitHideSidebar:
     case kHitShowSidebar: simKey(SDLK_h); break;
+    case kHitPhonePair: simKey(SDLK_RETURN); break;
+    case kHitPhoneCancel: simKey(SDLK_ESCAPE); break;
+    case kHitPhonePlay:
+    case kHitNowPlaying: simKey(SDLK_SPACE); break;
+    case kHitPhonePrev: simKey(SDLK_COMMA); break;
+    case kHitPhoneNext: simKey(SDLK_PERIOD); break;
+    case kHitPhoneVolDown: simKey(SDLK_MINUS); break;
+    case kHitPhoneVolUp: simKey(SDLK_EQUALS); break;
     default: break;
   }
 }
@@ -168,6 +183,21 @@ int eventFilter(void*, SDL_Event* e) {
       }
       updateCursor();
       return 0;  // M5GFX never sees the mouse
+    }
+    case SDL_MOUSEWHEEL: {
+      // Scroll the sidebar when its content is taller than the window.
+      if (!g_enabled || !g_sidebarShown) return 0;
+      int mx, my;
+      SDL_GetMouseState(&mx, &my);
+      float x, y;
+      toLayout((float)mx, (float)my, &x, &y);
+      if (x >= kStageW) {
+        float dy = e->wheel.preciseY;
+        if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) dy = -dy;
+        g_scroll -= dy * 24;
+        currentView();  // clamps g_scroll
+      }
+      return 0;
     }
     case SDL_WINDOWEVENT:
       if (e->window.event == SDL_WINDOWEVENT_LEAVE && !g_touching && g_active == kHitNone) g_hover = kHitNone;

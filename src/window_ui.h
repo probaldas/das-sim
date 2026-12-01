@@ -7,6 +7,7 @@
 // The drawing itself is in chrome_mac.cpp (Core Graphics + Core Text).
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace dassim::ui {
 
@@ -26,9 +27,31 @@ enum Hit : int {
   kHitBatteryDown, kHitBatteryUp, kHitBatteryBar,
   kHitCharging, kHitWifi, kHitPhone,
   kHitScreenshot, kHitHideSidebar, kHitShowSidebar,
+  // Fake iPhone card (and the now-playing pill when the sidebar is hidden).
+  kHitPhonePair, kHitPhoneCancel, kHitPhonePlay, kHitPhonePrev, kHitPhoneNext,
+  kHitPhoneVolDown, kHitPhoneVolUp, kHitNowPlaying,
 };
 
 inline bool isButtonHit(int h) { return h == kHitBtnA || h == kHitBtnB || h == kHitBtnP; }
+
+// What the fake iPhone shows (filled in by NimBLE.cpp).
+struct PhoneCard {
+  enum Mode { Hidden, Connecting, Pairing, Connected } mode = Hidden;
+  bool phoneAccepted = false;  // tapped Pair, waiting for the watch
+  uint32_t code = 0;
+  std::string watchName;
+  bool hasSong = false, playing = false;
+  std::string title, artist;
+  int elapsed = 0, duration = 0;  // seconds
+  int volume = 0;                 // 0..16
+  int songs = 0;
+
+  bool operator==(const PhoneCard& o) const {
+    return mode == o.mode && phoneAccepted == o.phoneAccepted && code == o.code && watchName == o.watchName &&
+           hasSong == o.hasSong && playing == o.playing && title == o.title && artist == o.artist &&
+           elapsed == o.elapsed && duration == o.duration && volume == o.volume && songs == o.songs;
+  }
+};
 
 // Everything the chrome shows. When this changes, the chrome is redrawn
 // (like a SwiftUI view's state: compare, and re-render only on change).
@@ -39,17 +62,23 @@ struct View {
   bool pressed[3] = {false, false, false};  // A, B, P
   int hover = kHitNone;   // under the mouse
   int active = kHitNone;  // mouse is down on it
+  PhoneCard phoneCard;
+  float scroll = 0;       // sidebar scrolled down by this much (layout units)
 
   bool operator==(const View& o) const {
     return sidebar == o.sidebar && battery == o.battery && charging == o.charging && wifi == o.wifi &&
            phone == o.phone && pressed[0] == o.pressed[0] && pressed[1] == o.pressed[1] &&
-           pressed[2] == o.pressed[2] && hover == o.hover && active == o.active;
+           pressed[2] == o.pressed[2] && hover == o.hover && active == o.active &&
+           phoneCard == o.phoneCard && scroll == o.scroll;
   }
   bool operator!=(const View& o) const { return !(*this == o); }
 };
 
 // What is at (x, y) in layout units. For the battery bar, *fraction gets 0..1.
 Hit hitTest(const View& v, float x, float y, float* fraction = nullptr);
+
+// How tall the sidebar's content is; more than kLayoutH means it scrolls.
+float sidebarContentHeight(const View& v);
 
 // Draw the chrome into a w x h BGRA (premultiplied) buffer, `scale` pixels per
 // layout unit. The screen is a transparent hole: the panel is drawn under it.
