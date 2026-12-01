@@ -77,6 +77,8 @@ or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the op
 | `-` `=` | Fake iPhone: volume down / up |
 | `S` / Cmd+S / F12 | Screenshot of the screen (466×466 PNG in the data folder) |
 | `H` | Show / hide the sidebar |
+| `O` | Open the link in the QR code on screen (Wi-Fi setup code: join and open the setup page) |
+| `L` | Copy the QR code's link |
 
 While the fake iPhone is connected, a **FAKE IPHONE** card at the top of the sidebar shows what
 the phone would: the pairing request with its code, then what's playing over the fake Apple Media
@@ -89,6 +91,29 @@ with nothing playing.
 ![The fake iPhone playing a song, in sync with DasOrb's Music app](docs/fake-iphone-playing.png)
 
 What the card can't show: a real iPhone, radio range and dropouts. Test those on a real StopWatch.
+
+### QR codes
+
+Firmware shows a QR code when a phone should open something. While one is on the screen, a card
+at the top of the sidebar says what it opens (`192.168.1.42/badge?key=...`), with **Open in
+browser** (`O`) and **Copy link** (`L`). Nothing opens by itself. Links to the firmware's own
+WebServer are served by DasSim on your Mac, so a phone on your Wi-Fi can scan the real code too.
+With the sidebar hidden, a yellow **Open QR link** pill appears next to **Show sidebar**.
+
+A Wi-Fi join code (`WIFI:T:WPA;S:...;P:...;;`, the watch's setup hotspot) shows the network name
+and password, and **Join and open setup** pretends a phone joined the hotspot and opens the setup
+page in your browser. Pick any network there: the sim reports it joined (`WiFi.begin()` then
+`WL_CONNECTED`) and keeps using the Mac's connection.
+
+DasSim learns the text from M5GFX's QR encoder (`lgfx_qrcode_initText`), so it works for any
+firmware that draws QR codes with M5GFX, with no firmware changes. When both are showing, the QR
+code card sits above the fake iPhone card.
+
+![DasOrb's AI setup QR code, with the sidebar card that opens its link](docs/qr-link-card.png)
+
+QR codes drawn in DasSim scan with a real phone too. (They used to come out as sparse dots with
+no corner squares: M5GFX's encoder is C, and before C23 its `bool` is an `unsigned char`, so clang
+read only one module in eight. A tagged patch fixes it.)
 
 ### The window
 
@@ -151,7 +176,7 @@ very small XCUITest):
 +1500 swipe 233 400 233 120   # x1 y1 x2 y2 [duration ms]
 +1200 tap 125 240
 +500  hold 233 233 800
-+500  key c                   # any sim key: [ ] c w i h , . - =
++500  key c                   # any sim key: [ ] c w i h o l , . - =
 +500  key space               # named keys: space, return, esc
 +1500 shot out/stopwatch.png
 +300  winshot out/window.png  # the whole window, frame and sidebar included
@@ -178,9 +203,11 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 | Preferences (NVS) | One readable text file per namespace in `<data>/nvs/` |
 | LittleFS / SPIFFS | A real folder, `<data>/littlefs/` |
 | Wi-Fi | Pretend radio: joins take ~1 s; password `wrong` fails with AUTH_FAIL, SSID `missing` with NO_AP_FOUND; scans list made-up networks |
+| Wi-Fi hotspot (soft AP) | Pretend: a "phone" joins when a browser opens the firmware's web page, or with Join and open setup |
 | HTTPClient / https | Real requests through libcurl, once the firmware has "joined" Wi-Fi |
 | WebServer | A real HTTP server; open `http://localhost/` (or the next free port it prints) in the Mac's browser, or from a phone on the same network |
-| Captive-portal DNS | Accepted and ignored |
+| Captive-portal DNS | Accepted and ignored; redirects to the hotspot address go to `localhost` instead |
+| QR codes (M5GFX) | Drawn as on the watch; the sidebar shows what they say (see above) |
 | mDNS | Advertised for real through Bonjour |
 | SNTP / `configTzTime` | Completes at once (the Mac clock is already synced) |
 | NimBLE | Pretend stack with one fake iPhone (`I`); pairing codes, Pair/Cancel on the phone and confirm on the watch, bonds saved to `<data>/ble_bonds.txt` |
@@ -200,7 +227,7 @@ Think of three layers, top to bottom:
 2. **M5Unified + M5GFX in their official "native" mode.** M5Stack already ships an SDL backend
    (`Panel_sdl`) for PC builds. DasSim adds a handful of tagged one-line hooks to the copies in
    `.pio/libdeps` at build time (see `scripts/dassim_patch.py`): window size and bezel for the
-   StopWatch, Arduino `String` overloads, a fake RTC, battery values, scripted touches. Each one is
+   StopWatch, Arduino `String` overloads, a fake RTC, battery values, scripted touches, QR codes. Each one is
    small enough to offer upstream to M5Stack.
 3. **DasSim's Arduino/ESP layer** (`include/`, `src/`): the headers your firmware includes
    (`<Arduino.h>`, `<WiFi.h>`, `<Preferences.h>`...) re-implemented on POSIX, libcurl, Bonjour and
