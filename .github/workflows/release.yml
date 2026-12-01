@@ -67,8 +67,8 @@ jobs:
       # The app itself (Swift launcher, bundled SDL2, Info.plist) is built by
       # scripts/build-app.sh, which belongs to the Mac app work. Contract:
       #   scripts/build-app.sh <version> <output-dir>
-      # leaves <output-dir>/DasSim.app as a universal (arm64 + x86_64) bundle
-      # with every dylib it needs inside Contents/Frameworks, unsigned.
+      # leaves <output-dir>/DasSim.app as an unsigned universal (arm64 + x86_64)
+      # bundle. SDL2 and PlatformIO are not bundled; the cask depends on them.
       - name: Build DasSim.app
         run: |
           set -euo pipefail

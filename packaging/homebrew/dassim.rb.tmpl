@@ -20,16 +20,16 @@ cask "dassim" do
     strategy :github_latest
   end
 
-  # DasSim updates itself through Homebrew (brew upgrade), not in-app.
-  auto_updates false
+  # DasSim builds the user's firmware for the Mac when it opens it: PlatformIO
+  # drives the build and the result links against Homebrew's SDL2.
+  depends_on formula: ["platformio", "sdl2"]
 
   app "DasSim.app"
 
-  # Removes DasSim's own data on `brew uninstall --zap`. The user's firmware
-  # folders are never touched. Paths must match what the app really writes;
-  # check them against the Mac app before the first public release.
+  # Removes DasSim's own data on `brew uninstall --zap`: its targets and
+  # build output, and its settings. The user's firmware folders are never touched.
   zap trash: [
     "~/Library/Application Support/DasSim",
-    "~/Library/Caches/DasSim",
+    "~/Library/Preferences/dev.dassim.DasSim.plist",
   ]
 end
