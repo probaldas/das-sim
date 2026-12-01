@@ -12,6 +12,7 @@
 #include <M5GFX.h>
 #include <SDL.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -355,7 +356,13 @@ bool dassim_render_window(SDL_Renderer* r, SDL_Texture* panel) {
   bool whole = std::fabs(px - std::round(px)) < 0.01f;
   SDL_SetTextureScaleMode(panel, whole ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
   SDL_FRect pd{ox + kPanelX * px, oy + kPanelY * px, kPanelSize * px, kPanelSize * px};
-  SDL_RenderCopyF(r, panel, nullptr, &pd);
+  // A panel memory wider or taller than the round screen (the factory
+  // firmware's is 468 x 466) shows its centred square.
+  int tw = 0, th = 0;
+  SDL_QueryTexture(panel, nullptr, nullptr, &tw, &th);
+  int side = std::min(tw, th);
+  SDL_Rect src{(tw - side) / 2, (th - side) / 2, side, side};
+  SDL_RenderCopyF(r, panel, tw == th ? nullptr : &src, &pd);
   SDL_FRect cd{ox, oy, (float)cw, (float)ch};
   SDL_RenderCopyF(r, g_chrome, nullptr, &cd);
 
@@ -384,4 +391,16 @@ extern "C" void dassim_configure_panel(void* panel, int board, int_fast16_t* w, 
     p->setWindowTitle("DasSim - M5Stack StopWatch");
     dassim::g_enabled = true;
   }
+}
+
+namespace dassim { void setScreenPanel(lgfx::Panel_Device* panel); }  // DasSim.cpp
+
+// Called by DasSim's Panel_AMOLED (include/idf/dassim) when ESP-IDF firmware
+// builds its own StopWatch display: same window as for M5GFX's board setup.
+extern "C" void dassim_configure_amoled(void* panel, int* w, int* h) {
+  int_fast16_t fw = *w, fh = *h;
+  dassim_configure_panel(panel, m5gfx::board_t::board_M5StopWatch, &fw, &fh);
+  // Keep the firmware's own memory size; the window crops it to the circle.
+  (void)fw; (void)fh;
+  dassim::setScreenPanel(static_cast<lgfx::Panel_Device*>(static_cast<lgfx::Panel_sdl*>(panel)));
 }

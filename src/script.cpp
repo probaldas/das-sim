@@ -46,7 +46,7 @@ uint32_t g_t0 = 0;
 // Touch currently injected by the script (read by the touch panel hook).
 std::mutex g_touchLock;
 struct Gesture { bool active = false; uint32_t start = 0, dur = 0; int x1, y1, x2, y2; } g_gesture;
-struct Button { bool active = false; uint32_t until = 0; int gpio = -1; } g_button;
+struct Button { bool active = false; uint32_t until = 0; std::vector<int> gpios; } g_button;
 
 int gpioFor(const std::string& b) { return b == "a" ? 39 : b == "b" ? 38 : b == "p" ? 36 : -1; }
 }  // namespace
@@ -82,7 +82,7 @@ void runScript() {
   {
     std::lock_guard<std::mutex> l(g_touchLock);
     if (g_button.active && int32_t(now - g_button.until) >= 0) {
-      lgfx::gpio_hi(g_button.gpio);
+      for (int g : g_button.gpios) lgfx::gpio_hi(g);
       g_button.active = false;
     }
   }
@@ -96,10 +96,19 @@ void runScript() {
     } else if (c.verb == "swipe" || c.verb == "drag") {
       g_gesture = {true, now, (uint32_t)num(4, 250), num(0, 233), num(1, 233), num(2, 233), num(3, 233)};
     } else if (c.verb == "press") {
-      int g = gpioFor(c.args.empty() ? "" : c.args[0]);
-      if (g >= 0) {
-        lgfx::gpio_lo(g);
-        g_button = {true, now + (uint32_t)num(1, 120), g};
+      // "press a 120", or several buttons at once: "press a+b 1500".
+      std::vector<int> gs;
+      std::string names = c.args.empty() ? "" : c.args[0];
+      for (size_t p = 0; p <= names.size();) {
+        size_t e = names.find('+', p);
+        if (e == std::string::npos) e = names.size();
+        int g = gpioFor(names.substr(p, e - p));
+        if (g >= 0) gs.push_back(g);
+        p = e + 1;
+      }
+      if (!gs.empty()) {
+        for (int g : gs) lgfx::gpio_lo(g);
+        g_button = {true, now + (uint32_t)num(1, 120), gs};
       }
     } else if (c.verb == "key" && !c.args.empty()) {
       const std::string& k = c.args[0];

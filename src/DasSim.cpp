@@ -212,6 +212,14 @@ void requestQuit() {
 
 bool quitRequested() { return g_quit; }
 
+// Set when firmware builds its own StopWatch display (see window.cpp).
+static lgfx::LGFX_Device* g_screenDevice = nullptr;
+lgfx::LGFX_Device* screenDevice() { return g_screenDevice; }
+void setScreenPanel(lgfx::Panel_Device* panel) {
+  if (!g_screenDevice) g_screenDevice = new lgfx::LGFX_Device();
+  g_screenDevice->setPanel(panel);
+}
+
 bool saveScreenshot(const char* path) {
   std::string out;
   if (path) {
@@ -223,7 +231,9 @@ bool saveScreenshot(const char* path) {
     out = dataDir() + name;
   }
   size_t len = 0;
-  void* png = M5.Display.createPng(&len, 0, 0, M5.Display.width(), M5.Display.height());
+  // ESP-IDF firmware draws on its own display device, not M5.Display.
+  lgfx::LGFX_Device& d = screenDevice() ? *screenDevice() : (lgfx::LGFX_Device&)M5.Display;
+  void* png = d.createPng(&len, 0, 0, d.width(), d.height());
   if (!png) {
     std::printf("[DasSim] screenshot FAILED: could not encode PNG\n");
     return false;
@@ -241,6 +251,7 @@ bool saveScreenshot(const char* path) {
 int buttonPinAlias(int pin) {
   switch (M5.getBoard()) {
     case m5gfx::board_t::board_M5StopWatch:
+    case m5gfx::board_t::board_unknown:  // M5.begin() never ran: ESP-IDF firmware on the StopWatch
       if (pin == 2) return kGpioBtnA;  // KEYA, yellow
       if (pin == 1) return kGpioBtnB;  // KEYB, blue
       break;

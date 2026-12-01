@@ -1,0 +1,17 @@
+{
+  "name": "BMI270_BMM150_Sensor",
+  "version": "0.1.2",
+  "description": "Builds the factory firmware's IMU driver from its components folder (no library.json there).",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "../../../../../stopwatch-factory/src/components/BMI270_BMM150_Sensor/src",
+    "includeDir": "../../../../../stopwatch-factory/src/components/BMI270_BMM150_Sensor/include",
+    "srcFilter": [
+      "+<bmi270_bmm150.c>",
+      "+<BMI270_SensorAPI/bmi2.c>",
+      "+<BMI270_SensorAPI/bmi270.c>",
+      "+<BMM150_SensorAPI/bmm150.c>"
+    ]
+  }
+}

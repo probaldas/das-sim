@@ -186,12 +186,16 @@ struct Sem {
   std::timed_mutex m;          // mutex kinds
   std::recursive_timed_mutex rm;
   std::mutex cvm; std::condition_variable cv; int count = 0;  // binary kind
-  int kind;  // 0 mutex, 1 recursive, 2 binary
+  int kind;  // 0 mutex, 1 recursive, 2 binary, 3 counting
+  int max = 1;
 };
 }
 SemaphoreHandle_t xSemaphoreCreateMutex() { auto* s = new Sem; s->kind = 0; return s; }
 SemaphoreHandle_t xSemaphoreCreateRecursiveMutex() { auto* s = new Sem; s->kind = 1; return s; }
 SemaphoreHandle_t xSemaphoreCreateBinary() { auto* s = new Sem; s->kind = 2; return s; }
+SemaphoreHandle_t xSemaphoreCreateCounting(UBaseType_t max, UBaseType_t initial) {
+  auto* s = new Sem; s->kind = 3; s->max = (int)max; s->count = (int)initial; return s;
+}
 BaseType_t xSemaphoreTake(SemaphoreHandle_t h, TickType_t wait) {
   auto* s = (Sem*)h;
   auto d = std::chrono::milliseconds(wait == portMAX_DELAY ? 1000LL * 3600 * 24 * 365 : wait);
@@ -199,14 +203,17 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t h, TickType_t wait) {
   if (s->kind == 1) return s->rm.try_lock_for(d) ? pdTRUE : pdFALSE;
   std::unique_lock<std::mutex> l(s->cvm);
   if (!s->cv.wait_for(l, d, [&] { return s->count > 0; })) return pdFALSE;
-  s->count = 0;
+  s->count = s->kind == 3 ? s->count - 1 : 0;
   return pdTRUE;
 }
 BaseType_t xSemaphoreGive(SemaphoreHandle_t h) {
   auto* s = (Sem*)h;
   if (s->kind == 0) { s->m.unlock(); return pdTRUE; }
   if (s->kind == 1) { s->rm.unlock(); return pdTRUE; }
-  { std::lock_guard<std::mutex> l(s->cvm); s->count = 1; }
+  {
+    std::lock_guard<std::mutex> l(s->cvm);
+    if (s->kind == 3) { if (s->count >= s->max) return pdFALSE; s->count++; } else s->count = 1;
+  }
   s->cv.notify_one();
   return pdTRUE;
 }
