@@ -17,6 +17,7 @@
 //   +500  winshot out/win.png  # save the whole window (frame, pills, sidebar)
 //   +500  mouse down 330 320   # mouse on the window: down / move / up at x y
 //                              # in window layout units (screen centre = 330 320)
+//   +500  mouse wheel 780 -5   # scroll wheel at x (sidebar is x > 660); -5 = 5 notches down
 //   +500  quit
 #include <M5GFX.h>
 

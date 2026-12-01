@@ -71,8 +71,19 @@ or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the op
 | `C` | Toggle charging |
 | `W` | Wi-Fi network available / gone |
 | `I` | Fake iPhone connects or disconnects over Bluetooth |
+| `Return` / `Esc` | Fake iPhone: Pair / Cancel on its pairing request (the watch must say yes too) |
+| `Space` | Fake iPhone: play / pause |
+| `,` `.` | Fake iPhone: previous / next song |
+| `-` `=` | Fake iPhone: volume down / up |
 | `S` / Cmd+S / F12 | Screenshot of the screen (466×466 PNG in the data folder) |
 | `H` | Show / hide the sidebar |
+
+While the fake iPhone is connected, a **FAKE IPHONE** card at the top of the sidebar shows what
+the phone would: the pairing request with its code, then what's playing over the fake Apple Media
+Service, with clickable controls that stay in sync with the firmware's music app both ways. With
+the sidebar hidden, a now-playing pill sits next to "Show sidebar". The sidebar scrolls (mouse
+wheel) when the card makes it taller than the window. Start with `DASSIM_AMS_EMPTY=1` for a phone
+with nothing playing. Screenshots: [docs/fake-iphone](docs/fake-iphone).
 
 ### The window
 
@@ -135,11 +146,13 @@ very small XCUITest):
 +1500 swipe 233 400 233 120   # x1 y1 x2 y2 [duration ms]
 +1200 tap 125 240
 +500  hold 233 233 800
-+500  key c                   # any sim key: [ ] c w i h
++500  key c                   # any sim key: [ ] c w i h , . - =
++500  key space               # named keys: space, return, esc
 +1500 shot out/stopwatch.png
 +300  winshot out/window.png  # the whole window, frame and sidebar included
 +300  mouse down 120 111      # the mouse on the window: down / move / up, in layout units
 +100  mouse up 120 111        #   (screen centre = 330 320; this is the Yellow pill)
++300  mouse wheel 780 -5      # scroll wheel at x (sidebar: x > 660), -5 = five notches down
 +300  quit
 ```
 
@@ -165,7 +178,7 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 | Captive-portal DNS | Accepted and ignored |
 | mDNS | Advertised for real through Bonjour |
 | SNTP / `configTzTime` | Completes at once (the Mac clock is already synced) |
-| NimBLE | Pretend stack with one fake iPhone (`I`); pairing codes, confirm, bonds saved to `<data>/ble_bonds.txt` |
+| NimBLE | Pretend stack with one fake iPhone (`I`); pairing codes, Pair/Cancel on the phone and confirm on the watch, bonds saved to `<data>/ble_bonds.txt` |
 | FreeRTOS tasks, semaphores | pthreads and mutexes |
 | `ESP.*`, heap caps, PSRAM | Plausible watch numbers (8 MB PSRAM, ~300 KB heap) |
 | `ESP.restart()` | Relaunches the program with the same options |

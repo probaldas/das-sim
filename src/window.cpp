@@ -45,7 +45,8 @@ float g_k = 1, g_originX = 0, g_originY = 0;
 
 // Mouse.
 int g_hover = kHitNone, g_active = kHitNone;
-float g_scroll = 0;  // sidebar scroll (layout units), clamped in currentView()
+float g_scroll = 0;
+float g_mouseX = -1, g_mouseY = -1;  // last mouse position (layout units), for the wheel  // sidebar scroll (layout units), clamped in currentView()
 bool g_touching = false;
 std::mutex g_touchLock;
 int g_touchX = 0, g_touchY = 0;
@@ -149,6 +150,8 @@ int eventFilter(void*, SDL_Event* e) {
       float x, y;
       if (e->type == SDL_MOUSEMOTION) toLayout((float)e->motion.x, (float)e->motion.y, &x, &y);
       else toLayout((float)e->button.x, (float)e->button.y, &x, &y);
+      g_mouseX = x;
+      g_mouseY = y;
       View v = currentView();
       float fraction = 0;
       int hit = hitTest(v, x, y, &fraction);
@@ -187,11 +190,7 @@ int eventFilter(void*, SDL_Event* e) {
     case SDL_MOUSEWHEEL: {
       // Scroll the sidebar when its content is taller than the window.
       if (!g_enabled || !g_sidebarShown) return 0;
-      int mx, my;
-      SDL_GetMouseState(&mx, &my);
-      float x, y;
-      toLayout((float)mx, (float)my, &x, &y);
-      if (x >= kStageW) {
+      if (g_mouseX >= kStageW) {
         float dy = e->wheel.preciseY;
         if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) dy = -dy;
         g_scroll -= dy * 24;
@@ -257,6 +256,11 @@ void scriptMouse(const char* what, float x, float y) {
   if (!std::strcmp(what, "move")) {
     e.type = SDL_MOUSEMOTION;
     e.motion.x = px; e.motion.y = py;
+  } else if (!std::strcmp(what, "wheel")) {  // "mouse wheel x dy": dy < 0 scrolls down
+    scriptMouse("move", x, 320);
+    e.type = SDL_MOUSEWHEEL;
+    e.wheel.y = (int)y;
+    e.wheel.preciseY = y;
   } else {
     e.type = !std::strcmp(what, "down") ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
     e.button.button = SDL_BUTTON_LEFT;
