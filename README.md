@@ -83,7 +83,12 @@ the phone would: the pairing request with its code, then what's playing over the
 Service, with clickable controls that stay in sync with the firmware's music app both ways. With
 the sidebar hidden, a now-playing pill sits next to "Show sidebar". The sidebar scrolls (mouse
 wheel) when the card makes it taller than the window. Start with `DASSIM_AMS_EMPTY=1` for a phone
-with nothing playing. Screenshots: [docs/fake-iphone](docs/fake-iphone).
+with nothing playing.
+
+![The fake iPhone asking to pair, with the same code on the watch](docs/fake-iphone-pairing.png)
+![The fake iPhone playing a song, in sync with DasOrb's Music app](docs/fake-iphone-playing.png)
+
+What the card can't show: a real iPhone, radio range and dropouts. Test those on a real StopWatch.
 
 ### The window
 
