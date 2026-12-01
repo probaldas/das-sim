@@ -23,6 +23,7 @@ cask "dassim" do
   # DasSim builds the user's firmware for the Mac when it opens it: PlatformIO
   # drives the build and the result links against Homebrew's SDL2.
   depends_on formula: ["platformio", "sdl2"]
+  depends_on :macos
 
   app "DasSim.app"
 
