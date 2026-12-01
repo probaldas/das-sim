@@ -19,7 +19,7 @@ brew install sdl2            # once
 ### Run DasOrb
 
 DasOrb's target lives here in DasSim, so the DasOrb repo stays untouched. With the DasOrb project
-next to DasSim (`~/Develop/Projects/DasOrb`):
+in the same folder as DasSim (`<folder>/DasOrb` next to `<folder>/DasSim`):
 
 ```bash
 cd targets/dasorb && pio run -t exec
@@ -58,6 +58,34 @@ pio run -e sim -t exec
 or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the options below).
 
 `examples/hello` is a minimal firmware to try first.
+
+## DasSim.app
+
+The app is the double-click way to do all of the above. It's a small Swift launcher
+(`app/DasSimApp.swift`) with DasSim's sources inside it:
+
+1. The first time, it says there's no firmware yet and asks for your firmware folder (the one
+   with `platformio.ini`; dragging it onto the window works too). It only reads that folder.
+2. It writes a sim project for it in `~/Library/Application Support/DasSim/Targets/<Name>/`, the
+   same kind of thing as `targets/dasorb`: your `src`, the libraries and `-D` flags of your watch
+   environment, minus NimBLE-Arduino (DasSim brings its own Bluetooth).
+3. It runs `pio run` there, showing progress, and the log if the build fails.
+4. It starts the result as `<Name>.app` (the DasSim icon with your firmware's name in the Dock)
+   and quits. Serial output goes to `serial.log` in the same folder.
+
+Open DasSim again to rebuild and restart. Hold Option while opening it, or use File › Open
+Firmware Folder…, to pick a different firmware. It needs PlatformIO and SDL2 (the Homebrew
+cask installs both) and Apple's Command Line Tools.
+
+Build it yourself with:
+
+```bash
+scripts/build-app.sh 0.1.0 dist
+codesign --force --sign - dist/DasSim.app && open dist/DasSim.app
+```
+
+`dist/DasSim.app/Contents/MacOS/DasSim --snapshot out/` saves a PNG of each window state. Set
+`DASSIM_ROOT` to a checkout to have the app build against that instead of its own copy.
 
 ## Controls
 
