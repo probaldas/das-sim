@@ -27,8 +27,9 @@ std::atomic<uint32_t> g_webClientsSeen{0};
 // port it really got on the Mac (80 may be taken). Newest last.
 namespace {
 struct Listening { const WebServer* server; int watchPort, macPort; };
-std::mutex g_serversLock;
-std::vector<Listening> g_servers;
+// Never destroyed: firmware's global WebServers stop() in their destructors at exit.
+std::mutex& g_serversLock = *new std::mutex;
+std::vector<Listening>& g_servers = *new std::vector<Listening>;
 }
 void noteListening(const WebServer* s, int watchPort, int macPort) {
   std::lock_guard<std::mutex> l(g_serversLock);

@@ -36,7 +36,7 @@ void hotspotPhoneJoined();       // WiFi.cpp
 namespace qr {
 namespace {
 
-std::mutex g_lock;
+std::mutex& g_lock = *new std::mutex;  // never destroyed: the hooks may run during exit
 std::string g_onScreen;          // payload on screen, empty for none
 bool g_seenThisFrame = false;    // a QR code was encoded since the last whole-screen write
 
