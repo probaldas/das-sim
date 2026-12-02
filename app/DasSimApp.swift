@@ -9,10 +9,11 @@
 //      ~/Library/Application Support/DasSim/Targets/<Name>/  (the same thing
 //      as DasSim's targets/dasorb folder, made for you; your folder is only read)
 //   3. Run `pio run` there and show progress (and the log if it fails).
-//   4. Wrap the built program in <Name>.app (so the Dock shows the DasSim icon
-//      and the firmware's name), start it, and quit.
+//   4. Replace itself with the built program (execv): one app, one Dock icon,
+//      one window. A folder that's already a DasSim project is built as it is.
 //
-// Click DasSim again to rebuild and restart. The simulator itself (the
+// Opening DasSim while the firmware runs brings it to the front; quit and open
+// again to rebuild. The simulator itself (the
 // Arduino/ESP layer in DasSim's src/ and include/) ships inside this app's
 // Resources/DasSim folder, untouched.
 //
@@ -77,13 +78,16 @@ enum Snapshots {
             ("building", .building, "Compiling home_screen.cpp"),
             ("failed", .failed("Build failed"), ""),
             ("missing", .missing(["platformio", "sdl2"]), ""),
+            ("wrong-folder", .failed("“hello” has no StopWatch firmware in it."), ""),
         ]
         for (name, phase, status) in states {
             let model = Launcher()
             model.phase = phase
             model.status = status
             if phase != .welcome { model.firmware = fw }
-            if case .failed = phase {
+            if name == "wrong-folder" {
+                model.detail = "Choose your watch firmware's folder: the one whose platformio.ini has an environment for the ESP32 (platform = espressif32), such as [env:stopwatch]."
+            } else if case .failed = phase {
                 model.showLog = true
                 model.log = "src/home_screen.cpp:42:5: error: use of undeclared identifier 'drawRing'\n   42 |     drawRing(cx, cy, 200);\n      |     ^\n1 error generated.\n*** [.pio/build/sim/src/home_screen.o] Error 1\n"
             }
@@ -152,6 +156,7 @@ final class Launcher: ObservableObject {
     @Published var status = ""
     @Published var log = ""
     @Published var showLog = false
+    @Published var detail = ""
 
     private var process: Process?
     private var quitting = false
@@ -243,6 +248,7 @@ final class Launcher: ObservableObject {
         phase = .building
         status = "Checking tools…"
         log = ""
+        detail = ""
         showLog = false
         Task {
             do {
@@ -257,34 +263,34 @@ final class Launcher: ObservableObject {
                 let config = try await Target.readConfig(of: fw, tools: tools)
                 try Target.write(for: fw, config: config)
                 status = "Starting the build…"
-                let ok = try await runBuild(fw, tools: tools)
+                let ok = try await runBuild(fw, config: config, tools: tools)
                 if !ok {
                     if phase == .building { fail("Build failed") }
                     return
                 }
                 if quitting { return }
                 status = "Starting \(fw.name)…"
-                try await Runner.launch(fw)
                 phase = .launched
-                // Our job is done: the firmware runs as its own app.
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                NSApp.terminate(nil)
+                try Runner.exec(program: config.program(for: fw), logDir: config.buildDir(for: fw))
             } catch {
                 fail(error.localizedDescription)
             }
         }
     }
 
-    private func fail(_ headline: String) {
-        phase = .failed(headline)
-        showLog = true
+    /// The first line is the headline, the rest is shown under it.
+    private func fail(_ message: String) {
+        let lines = message.split(separator: "\n", maxSplits: 1).map(String.init)
+        detail = lines.count > 1 ? lines[1] : ""
+        phase = .failed(lines.first ?? message)
+        showLog = !log.isEmpty
     }
 
     /// `pio run` in the target folder, streaming its output into the log.
-    private func runBuild(_ fw: Firmware, tools: Tools) async throws -> Bool {
+    private func runBuild(_ fw: Firmware, config: Target.Config, tools: Tools) async throws -> Bool {
         let p = Process()
         p.executableURL = tools.pio
-        p.arguments = ["run", "-d", fw.target.path]
+        p.arguments = ["run", "-d", config.buildDir(for: fw).path] + (config.simEnv.map { ["-e", $0] } ?? [])
         p.environment = tools.environment
         let pipe = Pipe()
         p.standardOutput = pipe
@@ -395,6 +401,15 @@ enum Target {
         var libDir: URL?
         var libDeps: [String]
         var defines: [String]
+        /// Set when the folder is already a DasSim project (an [env:...] with
+        /// platform = native that runs dassim_project.py, like DasSim's own
+        /// targets/ and examples/): it's built as it is, in its own folder.
+        var simEnv: String? = nil
+
+        func buildDir(for fw: Firmware) -> URL { simEnv == nil ? fw.target : fw.folder }
+        func program(for fw: Firmware) -> URL {
+            buildDir(for: fw).appendingPathComponent(".pio/build/\(simEnv ?? "sim")/program")
+        }
     }
 
     /// Reads the firmware's watch environment with `pio project config`, which
@@ -427,7 +442,20 @@ enum Target {
             .map { "env:" + $0.trimmingCharacters(in: .whitespaces) } ?? []
         guard let env = envs.first(where: { wanted.contains($0.0) && $0.1["platform"]?.first != "native" })
                 ?? envs.first(where: { $0.1["platform"]?.first != "native" }) else {
-            throw LaunchError("platformio.ini has no environment for the watch")
+            // Already a simulator project? Build it as it is.
+            let isSim: ((String, [String: [String]])) -> Bool = {
+                $0.1["platform"]?.first == "native"
+                    && ($0.1["extra_scripts"] ?? []).contains { $0.contains("dassim_project.py") }
+            }
+            if let sim = envs.first(where: { wanted.contains($0.0) && isSim($0) }) ?? envs.first(where: isSim) {
+                return Config(srcDir: fw.folder, includeDir: nil, libDir: nil, libDeps: [], defines: [],
+                              simEnv: String(sim.0.dropFirst("env:".count)))
+            }
+            throw LaunchError("""
+                “\(fw.folder.lastPathComponent)” has no StopWatch firmware in it.
+                Choose your watch firmware's folder: the one whose platformio.ini has an \
+                environment for the ESP32 (platform = espressif32), such as [env:stopwatch].
+                """)
         }
         let values = env.1
 
@@ -476,6 +504,7 @@ enum Target {
 
     /// Writes Targets/<Name>/platformio.ini. Rewritten before every build.
     static func write(for fw: Firmware, config c: Config) throws {
+        if c.simEnv != nil { return }  // a DasSim project already: nothing to write
         let lib = Paths.library
         guard FileManager.default.fileExists(atPath: lib.appendingPathComponent("library.json").path) else {
             throw LaunchError("DasSim's simulator files are missing from \(lib.path). Reinstall DasSim.")
@@ -514,64 +543,30 @@ enum Target {
     }
 }
 
-// MARK: - Runner (start the built firmware as its own app)
+// MARK: - Runner (become the built firmware)
 
+/// One app, one window: DasSim doesn't start the firmware as a second app. It
+/// replaces itself with it (execv), so the process macOS knows as DasSim (same
+/// Dock icon, same pid) now runs the firmware. Opening DasSim again while it
+/// runs just brings the StopWatch window to the front, as for any running app.
 enum Runner {
-    static func launch(_ fw: Firmware) async throws {
+    static func exec(program: URL, logDir: URL) throws -> Never {
         let fm = FileManager.default
-        let program = fw.target.appendingPathComponent(".pio/build/sim/program")
-        guard fm.fileExists(atPath: program.path) else { throw LaunchError("The build made no program") }
-
-        let bundleID = "dev.dassim.run." + fw.name.filter { $0.isLetter || $0.isNumber }
-        // Click DasSim again = rebuild and restart: quit the copy already running.
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
-            app.terminate()
-            for _ in 0..<20 where !app.isTerminated { try await Task.sleep(nanoseconds: 100_000_000) }
-            if !app.isTerminated { app.forceTerminate() }
-        }
-
-        // <Name>.app around the program: the Dock shows DasSim's icon and the firmware's name.
-        let app = fw.target.appendingPathComponent("\(fw.name).app")
-        let contents = app.appendingPathComponent("Contents")
-        let exe = contents.appendingPathComponent("MacOS/\(fw.name)")
-        try? fm.removeItem(at: app)
-        try fm.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fm.createDirectory(at: contents.appendingPathComponent("Resources"), withIntermediateDirectories: true)
-        try fm.copyItem(at: program, to: exe)
-        if let icon = Bundle.main.url(forResource: "DasSim", withExtension: "icns") {
-            try fm.copyItem(at: icon, to: contents.appendingPathComponent("Resources/DasSim.icns"))
-        }
-        let plist: [String: Any] = [
-            "CFBundleExecutable": fw.name,
-            "CFBundleIdentifier": bundleID,
-            "CFBundleName": fw.name,
-            "CFBundleDisplayName": "\(fw.name) in DasSim",
-            "CFBundleIconFile": "DasSim",
-            "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "1.0",
-            "NSHighResolutionCapable": true,
-        ]
-        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        try data.write(to: contents.appendingPathComponent("Info.plist"))
-        // Ad-hoc signature for the whole bundle (Apple Silicon wants one; it never leaves this Mac).
-        _ = Tools.run("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
+        guard fm.isExecutableFile(atPath: program.path) else { throw LaunchError("The build made no program") }
 
         // Serial output goes to a file, since there's no terminal.
-        let logURL = fw.target.appendingPathComponent("serial.log")
+        let logURL = logDir.appendingPathComponent("serial.log")
         fm.createFile(atPath: logURL.path, contents: nil)
-        let log = try FileHandle(forWritingTo: logURL)
-        let p = Process()
-        p.executableURL = exe
-        p.standardOutput = log
-        p.standardError = log
-        p.standardInput = FileHandle.nullDevice
-        try p.run()
-        // If it dies straight away (missing library, crash in setup), say so.
-        try await Task.sleep(nanoseconds: 2_000_000_000)
-        if !p.isRunning && p.terminationStatus != 0 {
-            let tail = (try? String(contentsOf: logURL, encoding: .utf8)).map { String($0.suffix(2000)) } ?? ""
-            throw LaunchError("\(fw.name) quit straight away.\n\(tail)")
-        }
+        let log = open(logURL.path, O_WRONLY | O_TRUNC)
+        let null = open("/dev/null", O_RDONLY)
+        if log >= 0 { dup2(log, 1); dup2(log, 2) }
+        if null >= 0 { dup2(null, 0) }
+
+        let args = [program.path]
+        var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+        execv(program.path, &argv)
+        // Only reached if execv failed.
+        throw LaunchError("Couldn't start \(program.lastPathComponent): \(String(cString: strerror(errno)))")
     }
 }
 
@@ -646,15 +641,23 @@ struct LauncherView: View {
             }
 
         case .failed(let headline):
-            Text(headline).font(.title2.bold())
+            Text(headline).font(.title2.bold()).multilineTextAlignment(.center)
+            if !model.detail.isEmpty {
+                Text(model.detail)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let fw = model.firmware {
                 Text(fw.folder.path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             HStack {
                 Button("Choose Another Folder…") { model.chooseFolder() }
-                Button("Copy Log") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.log, forType: .string)
+                if !model.log.isEmpty {
+                    Button("Copy Log") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.log, forType: .string)
+                    }
                 }
                 Button("Try Again") { model.build() }.keyboardShortcut(.defaultAction)
             }
