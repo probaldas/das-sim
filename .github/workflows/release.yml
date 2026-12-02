@@ -1,0 +1,191 @@
+# Builds, signs, notarises and drafts a DasSim release when a version tag lands.
+#
+# Output: DasSim-<version>.zip (DasSim.app, notarised and stapled) and a
+# rendered dassim.rb cask, both attached to a DRAFT release so a bad build is
+# never visible. Publish the draft by hand; tap.yml then updates the
+# Homebrew tap.
+#
+# Runs only on a tag or by hand, never on every push: while the repo is
+# private, macOS runner minutes count 10x against the free allowance.
+#
+# Signing and notarisation are skipped when their secrets are missing, so an
+# unsigned test build is still possible (it is ad-hoc signed so it runs on
+# Apple Silicon, and Gatekeeper will ask for "Open Anyway"). A real release
+# needs all six secrets, see docs/RELEASING.md:
+#   APPLE_CERTIFICATE           base64 of the Developer ID Application .p12
+#   APPLE_CERTIFICATE_PASSWORD  the password set when exporting that .p12
+#   APPLE_SIGNING_IDENTITY      Developer ID Application: <Name> (<TEAMID>)
+#   APPLE_ID                    the Apple ID that owns the developer account
+#   APPLE_PASSWORD              an app-specific password, NOT the account password
+#   APPLE_TEAM_ID               the 10-character team ID
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for a test build (no leading v), e.g. 0.0.1-test"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    name: DasSim.app
+    runs-on: macos-latest
+    # A normal run should be well under 15 minutes. Without a cap GitHub allows
+    # 6 hours, and a new account's first notarisation can sit in Apple's queue
+    # for most of a day (DevQuiver's did), billed at 10x on a private repo.
+    timeout-minutes: 45
+
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+            tag="v${version}"
+          else
+            version="${GITHUB_REF_NAME#v}"
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      # The app itself (Swift launcher, bundled SDL2, Info.plist) is built by
+      # scripts/build-app.sh, which belongs to the Mac app work. Contract:
+      #   scripts/build-app.sh <version> <output-dir>
+      # leaves <output-dir>/DasSim.app as an unsigned universal (arm64 + x86_64)
+      # bundle. SDL2 and PlatformIO are not bundled; the cask depends on them.
+      - name: Build DasSim.app
+        run: |
+          set -euo pipefail
+          if [ ! -x scripts/build-app.sh ]; then
+            echo "::error::scripts/build-app.sh is missing. It comes with the Mac app work."
+            exit 1
+          fi
+          scripts/build-app.sh "${{ steps.version.outputs.version }}" dist
+          test -d dist/DasSim.app
+          lipo -archs dist/DasSim.app/Contents/MacOS/* || true
+
+      - name: Import signing certificate
+        if: env.APPLE_SIGNING_IDENTITY != ''
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # A throwaway keychain whose password never leaves the runner.
+          keychain_password=$(uuidgen)
+          security create-keychain -p "$keychain_password" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$keychain_password" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          echo "$CERTIFICATE" | base64 --decode > certificate.p12
+          security import certificate.p12 -k build.keychain \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # Without this, codesign waits on a keychain prompt nobody can answer.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$keychain_password" build.keychain > /dev/null
+          rm -f certificate.p12
+
+      # Sign inside-out: every nested Mach-O first (bundled dylibs, helper
+      # tools), then the app. --deep is avoided on purpose; Apple discourages
+      # it because it signs nested code with the app's options.
+      - name: Sign
+        run: |
+          set -euo pipefail
+          app=dist/DasSim.app
+          identity="${APPLE_SIGNING_IDENTITY:--}"
+          if [ "$identity" = "-" ]; then
+            echo "::warning::No signing identity: ad-hoc signing (Gatekeeper will ask for Open Anyway)."
+            opts=()
+          else
+            # Hardened runtime is required for notarisation; --timestamp keeps
+            # the signature valid after the certificate expires.
+            opts=(--options runtime --timestamp)
+          fi
+          # ${arr[@]+"${arr[@]}"} expands an empty array safely under set -u,
+          # even on the macOS system bash 3.2.
+          entitlements=()
+          if [ -f packaging/DasSim.entitlements ]; then
+            entitlements=(--entitlements packaging/DasSim.entitlements)
+          fi
+          find "$app/Contents" -type f \( -perm -111 -o -name '*.dylib' \) \
+               ! -path "$app/Contents/MacOS/*" -print0 |
+            while IFS= read -r -d '' f; do
+              if file -b "$f" | grep -q 'Mach-O'; then
+                codesign --force ${opts[@]+"${opts[@]}"} --sign "$identity" "$f"
+              fi
+            done
+          codesign --force ${opts[@]+"${opts[@]}"} ${entitlements[@]+"${entitlements[@]}"} --sign "$identity" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Notarise and staple
+        if: env.APPLE_ID != '' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent dist/DasSim.app dist/notarize.zip
+          xcrun notarytool submit dist/notarize.zip \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+          rm -f dist/notarize.zip
+          # stapler fails if Apple did not accept the submission, so this is
+          # also the check that notarisation really succeeded.
+          xcrun stapler staple dist/DasSim.app
+          xcrun stapler validate dist/DasSim.app
+          # Gatekeeper's own verdict on the app; non-zero means "rejected".
+          spctl -a -t exec -vv dist/DasSim.app
+
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          zip="DasSim-${version}.zip"
+          # ditto keeps the bundle's symlinks, permissions and the stapled ticket.
+          ditto -c -k --keepParent dist/DasSim.app "dist/${zip}"
+          sha256=$(shasum -a 256 "dist/${zip}" | cut -d' ' -f1)
+          {
+            echo "zip=${zip}"
+            echo "sha256=${sha256}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Render Homebrew cask
+        run: |
+          set -euo pipefail
+          sed -e "s|@@VERSION@@|${{ steps.version.outputs.version }}|g" \
+              -e "s|@@SHA256@@|${{ steps.package.outputs.sha256 }}|g" \
+              packaging/homebrew/dassim.rb.tmpl > dist/dassim.rb
+          cat dist/dassim.rb
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: DasSim ${{ steps.version.outputs.tag }}
+          draft: true
+          files: |
+            dist/${{ steps.package.outputs.zip }}
+            dist/dassim.rb
+          body: |
+            DasSim ${{ steps.version.outputs.version }} for macOS (Apple Silicon and Intel).
+
+            ```
+            brew install --cask probaldas/tap/dassim
+            ```
+
+            sha256: `${{ steps.package.outputs.sha256 }}`

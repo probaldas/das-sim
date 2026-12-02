@@ -1,0 +1,67 @@
+# Copies the rendered cask into the Homebrew tap when a release is published.
+#
+# release.yml leaves a draft release with dassim.rb attached. Publishing that
+# draft by hand (after checking the download opens) triggers this job, which
+# commits the file to probaldas/homebrew-tap as Casks/dassim.rb. From then on
+# `brew upgrade` offers the new version.
+#
+# Needs one secret, TAP_GITHUB_TOKEN: a fine-grained personal access token with
+# Contents read/write on probaldas/homebrew-tap only. Without it the job skips,
+# and dassim.rb can be copied into the tap by hand instead.
+#
+# Runs on ubuntu-latest: no Mac needed, and Linux minutes are not multiplied.
+name: Update Homebrew tap
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+    steps:
+      - name: Skip without a tap token
+        if: env.TAP_GITHUB_TOKEN == ''
+        run: echo "::warning::TAP_GITHUB_TOKEN is not set; copy dassim.rb into the tap by hand."
+
+      - name: Fetch the rendered cask
+        if: env.TAP_GITHUB_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "${{ github.event.release.tag_name }}" \
+            --repo "${{ github.repository }}" --pattern dassim.rb --dir .
+          # A cask that still has placeholders must never reach users.
+          if grep -q '@@' dassim.rb; then
+            echo "::error::dassim.rb still has unfilled placeholders"; exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: env.TAP_GITHUB_TOKEN != ''
+        with:
+          repository: probaldas/homebrew-tap
+          token: ${{ secrets.TAP_GITHUB_TOKEN }}
+          path: tap
+
+      - name: Commit to the tap
+        if: env.TAP_GITHUB_TOKEN != ''
+        run: |
+          set -euo pipefail
+          mkdir -p tap/Casks
+          cp dassim.rb tap/Casks/dassim.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/dassim.rb
+          if git diff --cached --quiet; then
+            echo "Tap already up to date."; exit 0
+          fi
+          git commit -m "dassim ${{ github.event.release.tag_name }}"
+          git push
