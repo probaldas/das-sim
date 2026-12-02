@@ -70,11 +70,16 @@ The app is the double-click way to do all of the above. It's a small Swift launc
    same kind of thing as `targets/dasorb`: your `src`, the libraries and `-D` flags of your watch
    environment, minus NimBLE-Arduino (DasSim brings its own Bluetooth).
 3. It runs `pio run` there, showing progress, and the log if the build fails.
-4. It starts the result as `<Name>.app` (the DasSim icon with your firmware's name in the Dock)
-   and quits. Serial output goes to `serial.log` in the same folder.
+4. Its window closes and DasSim turns into your firmware: the launcher replaces itself with the
+   built program (`execv`), so it's one app, one Dock icon and one window, the StopWatch.
+   Serial output goes to `serial.log` in the same folder.
 
-Open DasSim again to rebuild and restart. Hold Option while opening it, or use File › Open
-Firmware Folder…, to pick a different firmware. It needs PlatformIO and SDL2 (the Homebrew
+A folder that is already a DasSim project (an `[env:...]` with `platform = native` that runs
+`dassim_project.py`, like `targets/dasorb`) is built as it is, in its own folder.
+
+While it runs, opening DasSim again just brings the StopWatch window to the front. To rebuild,
+quit it (⌘Q) and open DasSim again; only changed files compile. Hold Option while opening it, or
+use File › Open Firmware Folder…, to pick a different firmware. It needs PlatformIO and SDL2 (the Homebrew
 cask installs both) and Apple's Command Line Tools.
 
 Build it yourself with:
