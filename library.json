@@ -9,7 +9,8 @@
     "includeDir": "include",
     "srcDir": "src",
     "flags": [
-      "-std=gnu++17"
+      "-std=gnu++17",
+      "-include Arduino.h"
     ],
     "extraScript": "scripts/dassim_patch.py",
     "libLDFMode": "deep+"

@@ -24,10 +24,10 @@ EDITS = [
     #    M5GFX only offers them when ARDUINO is defined; DasSim has String too.
     ("M5GFX", "lgfx/v1/LGFXBase.hpp",
      "  #if defined (ARDUINO)\n    inline int32_t textLength(const String& string",
-     "  #if defined (ARDUINO) || defined (DASSIM) " + TAG + "\n    inline int32_t textLength(const String& string"),
+     "  #if defined (ARDUINO) || defined (DASSIM_STRING) " + TAG + "\n    inline int32_t textLength(const String& string"),
     ("M5GFX", "lgfx/v1/LGFXBase.hpp",
      "#ifdef ARDUINO\n    void qrcode(const String &string",
-     "#if defined (ARDUINO) || defined (DASSIM) " + TAG + "\n    void qrcode(const String &string"),
+     "#if defined (ARDUINO) || defined (DASSIM_STRING) " + TAG + "\n    void qrcode(const String &string"),
     # 3. M5.config().serial_baudrate, which Arduino firmware sets (DasSim's
     #    Serial is always open, so the value is simply accepted).
     ("M5Unified", "M5Unified.hpp",
@@ -98,6 +98,24 @@ EDITS = [
      "  void Panel_sdl::writeImage(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, pixelcopy_t* param, bool use_dma)\n  {\n",
      "  void Panel_sdl::writeImage(uint_fast16_t x, uint_fast16_t y, uint_fast16_t w, uint_fast16_t h, pixelcopy_t* param, bool use_dma)\n  {\n"
      "    " + TAG + " { extern void dassim_panel_write(int, int); dassim_panel_write(w, h); }\n"),
+    # 10. ESP-IDF firmware that builds its own AMOLED device (Panel_AMOLED +
+    #     Bus_SPI) gets DasSim's SDL stand-ins for both (include/idf/dassim).
+    ("M5GFX", "lgfx/v1/panel/Panel_AMOLED.hpp",
+     "#pragma once\n\n#if defined (ESP_PLATFORM)\n",
+     "#pragma once\n\n#if defined (DASSIM_ESPIDF) && !defined (ESP_PLATFORM) " + TAG + "\n#include <dassim/Panel_AMOLED_sdl.hpp>\n#elif defined (ESP_PLATFORM)\n"),
+    # 11. M5Unified's Mac build declares a few ESP-IDF types itself; take them
+    #     from DasSim's shared header so they match DasSim's ESP-IDF headers.
+    ("M5Unified", "utility/m5unified_common.h",
+     "typedef enum {\n  ESP_LOG_NONE,",
+     "#if defined (DASSIM) " + TAG + "\n#include <dassim/idf_shared_types.h>\n#else\ntypedef enum {\n  ESP_LOG_NONE,"),
+    ("M5Unified", "utility/m5unified_common.h",
+     "} i2s_port_t;\n\n#endif\n",
+     "} i2s_port_t;\n#endif " + TAG + "\n\n#endif\n"),
+    # 12. ESP-IDF firmware may carry its own copy of M5Unified's Button_Class
+    #     (M5Stack's factory firmware does). Rename M5Unified's so both link.
+    ("M5Unified", "utility/Button_Class.hpp",
+     "#define __M5_BUTTON_CLASS_H__\n",
+     "#define __M5_BUTTON_CLASS_H__\n#if defined (DASSIM_ESPIDF) " + TAG + "\n#define Button_Class dassim_M5Unified_Button_Class\n#endif\n"),
 ] + [
     # 5. Battery, charging and vibration come from DasSim's adjustable state.
     ("M5Unified", "utility/Power_Class.inl", sig + "\n  {\n",
@@ -110,7 +128,19 @@ EDITS = [
     ]
 ]
 
+# Older DasSim versions wrote some edits differently; rewrite them in place.
+UPGRADES = [
+    ("M5GFX", "lgfx/v1/LGFXBase.hpp", "#if defined (ARDUINO) || defined (DASSIM) " + TAG,
+     "#if defined (ARDUINO) || defined (DASSIM_STRING) " + TAG),
+]
+
 def apply_edits(libs_root):
+    for lib, rel, old, new in UPGRADES:
+        path = os.path.join(libs_root, lib, "src", rel)
+        if os.path.isfile(path):
+            text = open(path, encoding="utf-8").read()
+            if old in text:
+                open(path, "w", encoding="utf-8").write(text.replace(old, new))
     for lib, rel, find, repl in EDITS:
         path = os.path.join(libs_root, lib, "src", rel)
         if not os.path.isfile(path):
@@ -124,8 +154,49 @@ def apply_edits(libs_root):
         open(path, "w", encoding="utf-8").write(text.replace(find, repl, 1))
         print("DasSim: patched %s/src/%s" % (lib, rel))
 
+# M5GFX and M5Unified probe for ESP-IDF with __has_include(<sdkconfig.h>),
+# (<driver/i2c_master.h>) and the like. DasSim's ESP-IDF headers
+# (include/idf) would make those probes succeed on the Mac and pull in
+# ESP32-only code, so each probe for one of them becomes (0), exactly what
+# it evaluated to on the Mac before DasSim had these headers.
+import inspect, re
+DASSIM_DIR = os.path.dirname(os.path.dirname(os.path.abspath(inspect.getframeinfo(inspect.currentframe()).filename)))
+
+def idf_only_headers():
+    root = os.path.join(DASSIM_DIR, "include", "idf")
+    names = {"esp_err.h"}  # in include/, but new with the ESP-IDF layer
+    for d, _, files in os.walk(root):
+        for f in files:
+            names.add(os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/"))
+    names.add("soc/")  # ESP32 register headers: never on the Mac
+    return names
+
+def neutralise_probes(libs_root):
+    names = idf_only_headers()
+    probe = re.compile(r"__has_include\s*\(\s*<([^>]+)>\s*\)")
+    def repl(m):
+        h = m.group(1).strip()
+        if h in names or h.startswith("soc/"):
+            return "(0 " + TAG + ")"
+        return m.group(0)
+    for lib in ("M5GFX", "M5Unified"):
+        src = os.path.join(libs_root, lib, "src")
+        for d, _, files in os.walk(src):
+            for f in files:
+                if not f.endswith((".h", ".hpp", ".inl", ".c", ".cpp")):
+                    continue
+                path = os.path.join(d, f)
+                text = open(path, encoding="utf-8", errors="surrogateescape").read()
+                if "__has_include" not in text:
+                    continue
+                new = probe.sub(repl, text)
+                if new != text:
+                    open(path, "w", encoding="utf-8", errors="surrogateescape").write(new)
+                    print("DasSim: neutralised ESP-IDF probes in %s" % os.path.relpath(path, libs_root))
+
 libdeps = glob.subst("$PROJECT_LIBDEPS_DIR")
 envname = glob.subst("$PIOENV")
 for root in (os.path.join(libdeps, envname), glob.subst("$PROJECT_DIR/lib")):
     if os.path.isdir(root):
         apply_edits(root)
+        neutralise_probes(root)

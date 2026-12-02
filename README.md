@@ -87,6 +87,15 @@ codesign --force --sign - dist/DasSim.app && open dist/DasSim.app
 `dist/DasSim.app/Contents/MacOS/DasSim --snapshot out/` saves a PNG of each window state. Set
 `DASSIM_ROOT` to a checkout to have the app build against that instead of its own copy.
 
+## ESP-IDF firmware
+
+Firmware written for ESP-IDF instead of Arduino (an `app_main()`, FreeRTOS, its own chip
+drivers) runs too: add `custom_dassim_framework = espidf` to the sim environment. M5Stack's own
+factory firmware for the StopWatch runs this way, unmodified, in `targets/stopwatch-factory`.
+
+See [docs/esp-idf.md](docs/esp-idf.md) for how to run the factory firmware, how to set up your
+own ESP-IDF firmware, and the list of ESP-IDF APIs DasSim supports.
+
 ## Controls
 
 | Input | Does |
@@ -200,7 +209,7 @@ very small XCUITest):
 
 ```
 # time in ms since start, or +N after the previous line
-4500  press b                 # a / b / p, optional hold time: press b 1500
+4500  press b                 # a / b / p, optional hold time: press b 1500; together: press a+b 1500
 +1500 swipe 233 400 233 120   # x1 y1 x2 y2 [duration ms]
 +1200 tap 125 240
 +500  hold 233 233 800
@@ -243,7 +252,11 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 | `ESP.*`, heap caps, PSRAM | Plausible watch numbers (8 MB PSRAM, ~300 KB heap) |
 | `ESP.restart()` | Relaunches the program with the same options |
 | Speaker / mic | M5Unified's own SDL audio (untested) |
-| IMU | Reads zero |
+| IMU | Reads zero (ESP-IDF firmware: no BMI270 on the I2C bus) |
+| ESP-IDF GPIO, I2C, NVS, esp_timer | GPIO shares the button pins; I2C reaches the pretend chips above; NVS uses the same files as Preferences; timers are threads |
+| ESP-IDF audio (esp_codec_dev) | Plays on the Mac's speakers; the microphone records silence |
+| ESP-IDF Wi-Fi, esp_http_server | Accepted but offline: no radio, and the HTTP server doesn't start yet |
+| ESP-IDF FAT (`esp_vfs_fat`) | The mount path (e.g. `/spiflash`) maps to `<data>/fs/spiflash` |
 | Brightness, display sleep | Accepted, not shown yet |
 | Deep sleep / light sleep | Not simulated |
 
