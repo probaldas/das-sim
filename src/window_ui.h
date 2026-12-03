@@ -60,6 +60,7 @@ struct PhoneCard {
 // Everything the chrome shows. When this changes, the chrome is redrawn
 // (like a SwiftUI view's state: compare, and re-render only on change).
 struct View {
+  bool dark = true;       // macOS appearance: Dark or Light
   bool sidebar = true;
   int battery = 80;
   bool charging = false, wifi = true, phone = false;
@@ -73,7 +74,7 @@ struct View {
   bool opened = false;    // "Opened in your browser" toast
 
   bool operator==(const View& o) const {
-    return sidebar == o.sidebar && battery == o.battery && charging == o.charging && wifi == o.wifi &&
+    return dark == o.dark && sidebar == o.sidebar && battery == o.battery && charging == o.charging && wifi == o.wifi &&
            phone == o.phone && pressed[0] == o.pressed[0] && pressed[1] == o.pressed[1] &&
            pressed[2] == o.pressed[2] && hover == o.hover && active == o.active &&
            phoneCard == o.phoneCard && scroll == o.scroll && qr == o.qr && copied == o.copied &&
@@ -91,6 +92,10 @@ float sidebarContentHeight(const View& v);
 // Draw the chrome into a w x h BGRA (premultiplied) buffer, `scale` pixels per
 // layout unit. The screen is a transparent hole: the panel is drawn under it.
 void renderChrome(const View& v, uint32_t* pixels, int w, int h, float scale);
+
+// Is macOS in Dark Mode right now? Cheap: the answer is cached and updated
+// when the system appearance changes (System Settings > Appearance, or Auto).
+bool systemIsDark();
 
 // Save an RGBA buffer as PNG.
 bool writePng(const char* path, const uint8_t* rgba, int w, int h);

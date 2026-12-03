@@ -37,6 +37,7 @@ constexpr int kPins[3] = {39, 38, 36};  // emulated GPIOs for BtnA, BtnB, BtnPWR
 
 bool g_enabled = false;        // the board has a chrome (StopWatch)
 float g_wantScale = 1.0f;      // --scale
+int g_appearance = 0;          // --appearance: 0 = follow macOS, 1 = light, 2 = dark
 std::atomic<bool> g_sidebarWanted{true};
 bool g_sidebarShown = true;    // what the window is sized for
 bool g_sized = false;
@@ -67,6 +68,7 @@ std::string g_shotPath;
 View currentView() {
   View v;
   const State& s = state();
+  v.dark = g_appearance ? g_appearance == 2 : systemIsDark();
   v.sidebar = g_sidebarShown;
   v.battery = s.batteryLevel;
   v.charging = s.charging;
@@ -249,6 +251,13 @@ void saveWindowShot(SDL_Renderer* r, int w, int h, const std::string& path) {
 void installWindowEvents() { SDL_SetEventFilter(eventFilter, nullptr); }
 void toggleSidebar() { g_sidebarWanted = !g_sidebarWanted; }
 void setWindowScale(float k) { if (k >= 0.5f && k <= 4) g_wantScale = k; }
+bool setAppearance(const char* name) {
+  if (!std::strcmp(name, "auto")) g_appearance = 0;
+  else if (!std::strcmp(name, "light")) g_appearance = 1;
+  else if (!std::strcmp(name, "dark")) g_appearance = 2;
+  else return false;
+  return true;
+}
 void requestWindowShot(const char* path) {
   std::lock_guard<std::mutex> l(g_shotLock);
   g_shotPath = path ? path : "";
