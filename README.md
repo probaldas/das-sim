@@ -18,14 +18,14 @@ brew install sdl2            # once
 
 ### Run DasOrb
 
-DasOrb's target lives here in DasSim, so the DasOrb repo stays untouched. With the DasOrb project
+DasOrb's target lives here in DasSim, so the DasOrb repo stays untouched. With the DasOrb repo
 in the same folder as DasSim (`<folder>/DasOrb` next to `<folder>/DasSim`):
 
 ```bash
 cd targets/dasorb && pio run -t exec
 ```
 
-It builds whatever DasOrb branch is checked out, straight from `DasOrb/firmware/src`.
+It builds whatever DasOrb branch is checked out, straight from `DasOrb/src`.
 
 ### Your own firmware
 
