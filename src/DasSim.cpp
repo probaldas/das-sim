@@ -28,6 +28,7 @@ void simKey(int sym);
 void installWindowEvents();  // window.cpp
 void toggleSidebar();
 void setWindowScale(float k);
+bool setAppearance(const char* name);  // window.cpp
 void requestWindowShot(const char* path);
 bool parseDuration(const char* s, long long* seconds);  // clock.cpp
 void setOffFor(long long seconds);
@@ -149,7 +150,9 @@ void parseArgs(int argc, char** argv) {
       g_winShotAtMs = std::atol(argv[++i]);
       g_winShotPath = argv[++i];
     } else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) setWindowScale((float)std::atof(argv[++i]));
-    else if (!std::strcmp(argv[i], "--exit-at") && i + 1 < argc) g_exitAtMs = std::atol(argv[++i]);
+    else if (!std::strcmp(argv[i], "--appearance") && i + 1 < argc) {
+      if (!setAppearance(argv[++i])) { std::fprintf(stderr, "DasSim: --appearance wants auto, light or dark\n"); std::exit(2); }
+    } else if (!std::strcmp(argv[i], "--exit-at") && i + 1 < argc) g_exitAtMs = std::atol(argv[++i]);
     else if (!std::strcmp(argv[i], "--script") && i + 1 < argc) loadScript(argv[++i]);
     else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
       std::printf(
@@ -165,6 +168,7 @@ void parseArgs(int argc, char** argv) {
           "  --ntp-delay <ms>          the time server answers this long after it's asked\n"
           "  --script <file>           scripted taps, swipes, buttons, screenshots\n"
           "  --scale <x>               window size, 1 = real pixels (default)\n"
+          "  --appearance <a>          window look: auto (follow macOS, default), light or dark\n"
           "  --screenshot-at <ms> <f>  save a screenshot after <ms>\n"
           "  --window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>\n"
           "  --exit-at <ms>            quit after <ms>\n");

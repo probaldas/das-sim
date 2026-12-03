@@ -5,6 +5,7 @@
 #error "DasSim's window chrome uses Core Graphics (macOS). Other platforms need their own chrome_*.cpp."
 #endif
 
+#include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 #include <ImageIO/ImageIO.h>
@@ -40,6 +41,55 @@ struct Color {
 };
 
 float g_scale = 1;  // pixels per layout unit for the current render (shadows need it)
+
+// ---- colours: one set per macOS appearance -----------------------------------
+// Like an asset-catalog colour with Any and Dark variants: each colour the
+// chrome uses has a name here, and renderChrome picks the set for View::dark.
+// The device itself (body, buttons) and the brand yellow stay the same in both:
+// that's the hardware and the brand, not the window.
+struct Theme {
+  uint32_t stageCentre, stageEdge;      // radial gradient behind the device
+  uint32_t sidebar, sidebarEdge;
+  uint32_t ink;                         // white on dark, black on light: hover tints, hairlines
+  float hairline;                       // ink alpha for pill and toast outlines
+  uint32_t title, label, text, textMuted, textSecondary, textTertiary;
+  uint32_t pill, pillHover, pillDown;   // floating pills (button pills, Show sidebar, now playing)
+  uint32_t card, cardEdge;              // sidebar cards; cardEdge is also their separator line
+  uint32_t track, trackFill, batteryTrack;
+  uint32_t keyEdge, keyFace, keyLabel;  // keycaps
+  uint32_t button, buttonHover, buttonDown, buttonLabel;  // secondary card buttons
+  uint32_t toggleOff, knob, green, blue;
+  uint32_t toast;
+  float deviceShadow, pillShadow, toastShadow;  // shadow alphas
+};
+constexpr Theme kDarkTheme{
+    0x232327, 0x141416, 0x1C1C1F, 0x000000,
+    0xFFFFFF, 0.12f,
+    0xFFFFFF, 0xEEEEEE, 0xDDDDDD, 0xBBBBBB, 0x8A8A8E, 0x77777C,
+    0x2A2A2E, 0x34343A, 0x34343C,
+    0x26262B, 0x3A3A40,
+    0x3A3A40, 0xF2F2F2, 0x3A3A3E,
+    0x55555C, 0x3A3A40, 0xFFFFFF,
+    0x3A3A40, 0x48484F, 0x2E2E33, 0xF2F2F2,
+    0x48484E, 0xF2F2F2, 0x30D158, 0x0A84FF,
+    0x2C2C30,
+    0.8f, 0.4f, 0.5f,
+};
+constexpr Theme kLightTheme{
+    0xF7F7F9, 0xE2E2E7, 0xF2F2F5, 0xD4D4D9,
+    0x000000, 0.10f,
+    0x1D1D1F, 0x1D1D1F, 0x3A3A3C, 0x48484A, 0x6E6E73, 0x8E8E93,
+    0xFFFFFF, 0xF4F4F6, 0xEAEAEE,
+    0xFFFFFF, 0xDEDEE3,
+    0xDEDEE3, 0x3A3A3C, 0xD6D6DB,
+    0xC4C4CA, 0xFAFAFC, 0x3A3A3C,
+    0xE9E9ED, 0xDFDFE4, 0xD5D5DB, 0x1D1D1F,
+    0xD6D6DB, 0xFFFFFF, 0x34C759, 0x007AFF,
+    0xFFFFFF,
+    0.35f, 0.12f, 0.18f,
+};
+const Theme* g_theme = &kDarkTheme;  // the set for the current render
+const Theme& T() { return *g_theme; }
 
 void fill(CGContextRef c, CGPathRef p, CGColorRef col, bool evenOdd = false) {
   CGContextAddPath(c, p);
@@ -257,15 +307,17 @@ float text(CGContextRef c, const char* s, CTFontRef font, CGColorRef col, float 
 // ---- pieces --------------------------------------------------------------------
 
 void keycap(CGContextRef c, CGRect r, const char* label) {
-  fillRound(c, r, 5, Color(0x55555C));                                    // edge (thicker at the bottom)
+  fillRound(c, r, 5, Color(T().keyEdge));                                    // edge (thicker at the bottom)
   fillRound(c, CGRectMake(r.origin.x + 1, r.origin.y + 1, r.size.width - 2, r.size.height - 3), 4,
-            Color(0x3A3A40));
-  text(c, label, fonts().cap, Color(0xFFFFFF), r.origin.x + r.size.width / 2, r.origin.y + 15, 1);
+            Color(T().keyFace));
+  text(c, label, fonts().cap, Color(T().keyLabel), r.origin.x + r.size.width / 2, r.origin.y + 15, 1);
 }
 
 void drawBackground(CGContextRef c, const View& v) {
   CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGFloat comps[] = {0x23 / 255.0, 0x23 / 255.0, 0x27 / 255.0, 1, 0x14 / 255.0, 0x14 / 255.0, 0x16 / 255.0, 1};
+  auto ch = [](uint32_t hex, int shift) { return ((hex >> shift) & 255) / 255.0; };
+  uint32_t a = T().stageCentre, b = T().stageEdge;
+  CGFloat comps[] = {ch(a, 16), ch(a, 8), ch(a, 0), 1, ch(b, 16), ch(b, 8), ch(b, 0), 1};
   CGFloat locs[] = {0, 1};
   CGGradientRef g = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
   CGContextSaveGState(c);
@@ -277,9 +329,9 @@ void drawBackground(CGContextRef c, const View& v) {
   CGGradientRelease(g);
   CGColorSpaceRelease(cs);
   if (v.sidebar) {
-    CGContextSetFillColorWithColor(c, Color(0x1C1C1F));
+    CGContextSetFillColorWithColor(c, Color(T().sidebar));
     CGContextFillRect(c, CGRectMake(kStageW, 0, kSidebarW, kStageH));
-    CGContextSetFillColorWithColor(c, Color(0x000000));
+    CGContextSetFillColorWithColor(c, Color(T().sidebarEdge));
     CGContextFillRect(c, CGRectMake(kStageW, 0, 1, kStageH));
   }
 }
@@ -291,7 +343,7 @@ void drawDevice(CGContextRef c, const View& v) {
   CGContextScaleCTM(c, kDevScale, kDevScale);
 
   // Drop shadow under the whole device (one layer, so it's one shadow).
-  shadow(c, 0, 10, 24, Color(0x000000, 0.8f));
+  shadow(c, 0, 10, 24, Color(0x000000, T().deviceShadow));
   CGContextBeginTransparencyLayer(c, nullptr);
   noShadow(c);
   auto button = [&](int i) {
@@ -333,20 +385,20 @@ void drawPill(CGContextRef c, const View& v, int i) {
     fillRound(c, CGRectInset(r, -3, -3), kPillH / 2 + 3, Color(b.lit, 0.22f));
   }
   CGContextSaveGState(c);
-  shadow(c, 0, 2, 8, Color(0x000000, 0.4f));
-  fillRound(c, r, kPillH / 2, Color(down ? 0x34343C : hover ? 0x34343A : 0x2A2A2E));
+  shadow(c, 0, 2, 8, Color(0x000000, T().pillShadow));
+  fillRound(c, r, kPillH / 2, Color(down ? T().pillDown : hover ? T().pillHover : T().pill));
   CGContextRestoreGState(c);
-  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), kPillH / 2, down ? Color(b.lit) : Color(0xFFFFFF, 0.12f), 1);
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), kPillH / 2, down ? Color(b.lit) : Color(T().ink, T().hairline), 1);
   fillCircle(c, -kPillW / 2 + 17, 0, 5, Color(b.color));
-  text(c, b.name, fonts().bold, Color(0xEEEEEE), -kPillW / 2 + 29, 4.5f);
+  text(c, b.name, fonts().bold, Color(T().label), -kPillW / 2 + 29, 4.5f);
   keycap(c, capRect(kPillW / 2 - 7, -kCap / 2), b.key);
   CGContextRestoreGState(c);
 }
 
 void toggleSwitch(CGContextRef c, float x, float y, bool on) {
   CGRect r = CGRectMake(x, y, 30, 18);
-  fillRound(c, r, 9, on ? Color(0x30D158) : Color(0x48484E));
-  fillCircle(c, on ? x + 21 : x + 9, y + 9, 7, Color(0xF2F2F2));
+  fillRound(c, r, 9, on ? Color(T().green) : Color(T().toggleOff));
+  fillCircle(c, on ? x + 21 : x + 9, y + 9, 7, Color(T().knob));
 }
 
 // ---- sidebar cards -----------------------------------------------------------
@@ -425,9 +477,9 @@ float capWidth(const char* label) { return std::strlen(label) <= 1 ? kCap : text
 void keycapAt(CGContextRef c, float x, float y, const char* label) {
   if (std::strlen(label) <= 1) { keycap(c, CGRectMake(x, y, kCap, kCap), label); return; }
   CGRect r = CGRectMake(x, y, capWidth(label), kCap);
-  fillRound(c, r, 5, Color(0x55555C));
-  fillRound(c, CGRectMake(r.origin.x + 1, r.origin.y + 1, r.size.width - 2, r.size.height - 3), 4, Color(0x3A3A40));
-  text(c, label, fonts().capSmall, Color(0xFFFFFF), r.origin.x + r.size.width / 2, r.origin.y + 14.5f, 1);
+  fillRound(c, r, 5, Color(T().keyEdge));
+  fillRound(c, CGRectMake(r.origin.x + 1, r.origin.y + 1, r.size.width - 2, r.size.height - 3), 4, Color(T().keyFace));
+  text(c, label, fonts().capSmall, Color(T().keyLabel), r.origin.x + r.size.width / 2, r.origin.y + 14.5f, 1);
 }
 
 enum Icon { kNoIcon, kIconPlay, kIconPause, kIconPrev, kIconNext };
@@ -458,9 +510,10 @@ void cardButton(const CardCtx& k, CGRect r, Hit h, bool primary, Icon ic, const 
   CGContextRef c = k.c;
   if (!c) return;
   bool hot = k.hot(h), down = k.v.active == h;
-  uint32_t bg = primary ? (down ? 0xD98708 : hot ? 0xFFB23F : kBrandYellow) : (down ? 0x2E2E33 : hot ? 0x48484F : 0x3A3A40);
+  uint32_t bg = primary ? (down ? 0xD98708 : hot ? 0xFFB23F : kBrandYellow)
+                        : (down ? T().buttonDown : hot ? T().buttonHover : T().button);
   fillRound(c, r, 8, Color(bg));
-  uint32_t fg = primary ? 0x000000 : 0xF2F2F2;
+  uint32_t fg = primary ? 0x000000 : T().buttonLabel;
   float iw = ic != kNoIcon ? 12 : 0, lw = label ? textWidth(label, fonts().bold) : 0, cw = cap ? capWidth(cap) : 0;
   float gap = 7;
   float total = iw + lw + cw + gap * ((iw > 0) + (lw > 0) + (cw > 0) - 1);
@@ -487,32 +540,32 @@ float phoneCard(const CardCtx& k, float y) {
   if (c) {  // the frame first: measure (no context), then draw on top of it
     float h = phoneCard(CardCtx{nullptr, k.v, 0, 0, nullptr}, y);
     CGRect r = CGRectMake(kCardX0, top, kCardX1 - kCardX0, h);
-    fillRound(c, r, 10, Color(0x26262B));
-    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(0x3A3A40), 1);
+    fillRound(c, r, 10, Color(T().card));
+    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(T().cardEdge), 1);
   }
 
   // Header.
-  uint32_t dot = p.mode == PhoneCard::Connected ? 0x30D158 : 0x0A84FF;
+  uint32_t dot = p.mode == PhoneCard::Connected ? T().green : T().blue;
   if (c) {
     fillCircle(c, kCardL + 4, cy + 6, 4, Color(dot));
-    text(c, "FAKE IPHONE", f.heading, Color(0x8A8A8E), kCardL + 14, cy + 10, 0, 0.7f);
+    text(c, "FAKE IPHONE", f.heading, Color(T().textSecondary), kCardL + 14, cy + 10, 0, 0.7f);
   }
   cy += 22;
 
   if (p.mode == PhoneCard::Connecting) {
-    if (c) text(c, "Connecting\xE2\x80\xA6", f.body, Color(0xBBBBBB), kCardL, cy + 13);
+    if (c) text(c, "Connecting\xE2\x80\xA6", f.body, Color(T().textMuted), kCardL, cy + 13);
     cy += 22;
   } else if (p.mode == PhoneCard::Pairing) {
-    if (c) text(c, "Bluetooth Pairing Request", f.bold, Color(0xFFFFFF), kCardL, cy + 13);
+    if (c) text(c, "Bluetooth Pairing Request", f.bold, Color(T().title), kCardL, cy + 13);
     cy += 20;
     std::string ask = "\xE2\x80\x9C" + p.watchName + "\xE2\x80\x9D would like to pair. Code:";
-    cy += wrapped(c, {{ask, 0xBBBBBB}}, f.small, kCardL, cy, w, 15) + 4;
+    cy += wrapped(c, {{ask, T().textMuted}}, f.small, kCardL, cy, w, 15) + 4;
     char code[16];
     snprintf(code, sizeof(code), "%03u %03u", p.code / 1000, p.code % 1000);
-    if (c) text(c, code, f.code, Color(0xFFFFFF), (kCardL + kCardR) / 2, cy + 30, 1, 1.5f);
+    if (c) text(c, code, f.code, Color(T().title), (kCardL + kCardR) / 2, cy + 30, 1, 1.5f);
     cy += 42;
     if (p.phoneAccepted) {
-      if (c) text(c, "Waiting for the watch\xE2\x80\xA6", f.small, Color(0x8A8A8E), (kCardL + kCardR) / 2, cy + 18, 1);
+      if (c) text(c, "Waiting for the watch\xE2\x80\xA6", f.small, Color(T().textSecondary), (kCardL + kCardR) / 2, cy + 18, 1);
       cy += 30;
     } else {
       float bw = (w - 8) / 2;
@@ -521,30 +574,30 @@ float phoneCard(const CardCtx& k, float y) {
       cy += 30;
     }
     cy += 10;
-    cy += wrapped(c, {{"This is what the iPhone would show. Tap Yes on the watch too.", 0x77777C}}, f.small, kCardL,
+    cy += wrapped(c, {{"This is what the iPhone would show. Tap Yes on the watch too.", T().textTertiary}}, f.small, kCardL,
                   cy, w, 15);
   } else {  // Connected
-    if (c) text(c, "DasSim iPhone \xC2\xB7 Connected", f.body, Color(0xDDDDDD), kCardL, cy + 13);
+    if (c) text(c, "DasSim iPhone \xC2\xB7 Connected", f.body, Color(T().text), kCardL, cy + 13);
     cy += 24;
     if (!p.hasSong) {
-      if (c) text(c, "Not playing", f.bold, Color(0xFFFFFF), kCardL, cy + 13);
+      if (c) text(c, "Not playing", f.bold, Color(T().title), kCardL, cy + 13);
       cy += 18;
       std::string ready = std::to_string(p.songs) + " songs ready";
-      if (c) text(c, ready.c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 12);
+      if (c) text(c, ready.c_str(), f.small, Color(T().textSecondary), kCardL, cy + 12);
       cy += 22;
       cardButton(k, CGRectMake(kCardL, cy, w, 30), kHitPhonePlay, true, kIconPlay, "Play", "space");
       cy += 30;
     } else {
-      textFit(c, p.title.c_str(), f.bold, Color(0xFFFFFF), kCardL, cy + 13, w);
+      textFit(c, p.title.c_str(), f.bold, Color(T().title), kCardL, cy + 13, w);
       cy += 18;
-      textFit(c, p.artist.c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 12, w);
+      textFit(c, p.artist.c_str(), f.small, Color(T().textSecondary), kCardL, cy + 12, w);
       cy += 22;
       if (c) {
-        fillRound(c, CGRectMake(kCardL, cy, w, 4), 2, Color(0x3A3A40));
+        fillRound(c, CGRectMake(kCardL, cy, w, 4), 2, Color(T().track));
         float frac = p.duration > 0 ? std::fmin(1.0f, (float)p.elapsed / p.duration) : 0;
-        if (frac > 0) fillRound(c, CGRectMake(kCardL, cy, std::fmax(4.0f, w * frac), 4), 2, Color(0xF2F2F2));
-        text(c, mmss(p.elapsed).c_str(), f.small, Color(0x8A8A8E), kCardL, cy + 18);
-        text(c, ("-" + mmss(std::max(0, p.duration - p.elapsed))).c_str(), f.small, Color(0x8A8A8E), kCardR,
+        if (frac > 0) fillRound(c, CGRectMake(kCardL, cy, std::fmax(4.0f, w * frac), 4), 2, Color(T().trackFill));
+        text(c, mmss(p.elapsed).c_str(), f.small, Color(T().textSecondary), kCardL, cy + 18);
+        text(c, ("-" + mmss(std::max(0, p.duration - p.elapsed))).c_str(), f.small, Color(T().textSecondary), kCardR,
              cy + 18, 2);
       }
       cy += 26;
@@ -560,23 +613,23 @@ float phoneCard(const CardCtx& k, float y) {
       k.button(CGRectInset(up, -3, -3), kHitPhoneVolUp);
       if (c) {
         for (auto [r, h, label] : {std::tuple{dn, kHitPhoneVolDown, "-"}, std::tuple{up, kHitPhoneVolUp, "="}}) {
-          if (k.hot(h)) fillRound(c, CGRectInset(r, -3, -3), 7, Color(0xFFFFFF, k.v.active == h ? 0.14f : 0.07f));
+          if (k.hot(h)) fillRound(c, CGRectInset(r, -3, -3), 7, Color(T().ink, k.v.active == h ? 0.14f : 0.07f));
           keycap(c, r, label);
         }
         float bx = kCardL + kCap + 10, bw = w - 2 * (kCap + 10);
-        fillRound(c, CGRectMake(bx, cy + 9, bw, 4), 2, Color(0x3A3A40));
-        if (p.volume > 0) fillRound(c, CGRectMake(bx, cy + 9, std::fmax(4.0f, bw * p.volume / 16.0f), 4), 2, Color(0xF2F2F2));
+        fillRound(c, CGRectMake(bx, cy + 9, bw, 4), 2, Color(T().track));
+        if (p.volume > 0) fillRound(c, CGRectMake(bx, cy + 9, std::fmax(4.0f, bw * p.volume / 16.0f), 4), 2, Color(T().trackFill));
       }
       cy += kCap;
     }
     cy += 12;
     if (c) {
-      CGContextSetFillColorWithColor(c, Color(0x3A3A40));
+      CGContextSetFillColorWithColor(c, Color(T().cardEdge));
       CGContextFillRect(c, CGRectMake(kCardL, cy, w, 1));
     }
     cy += 9;
     cy += wrapped(c, {{"Not in the simulator:", kBrandYellow},
-                      {" a real iPhone, radio range and dropouts. Test those on a real StopWatch.", 0x8A8A8E}},
+                      {" a real iPhone, radio range and dropouts. Test those on a real StopWatch.", T().textSecondary}},
                   f.small, kCardL, cy, w, 15);
   }
   cy += 12;
@@ -632,32 +685,32 @@ float qrCard(const CardCtx& k, float y) {
   if (c) {  // the frame first: measure (no context), then draw on top of it
     float h = qrCard(CardCtx{nullptr, k.v, 0, 0, nullptr}, y);
     CGRect r = CGRectMake(kCardX0, top, kCardX1 - kCardX0, h);
-    fillRound(c, r, 10, Color(0x26262B));
-    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(0x3A3A40), 1);
+    fillRound(c, r, 10, Color(T().card));
+    strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 10, Color(T().cardEdge), 1);
   }
   bool wifi = q.kind == qr::Kind::Wifi, url = q.kind == qr::Kind::Url;
   if (c) {
     fillCircle(c, kCardL + 4, cy + 6, 4, Color(kBrandYellow));
-    text(c, wifi ? "WI-FI SETUP ON SCREEN" : "QR CODE ON SCREEN", f.heading, Color(0x8A8A8E), kCardL + 14, cy + 10,
+    text(c, wifi ? "WI-FI SETUP ON SCREEN" : "QR CODE ON SCREEN", f.heading, Color(T().textSecondary), kCardL + 14, cy + 10,
          0, 0.7f);
   }
   cy += 22;
   if (c) text(c, wifi ? "The watch's setup hotspot" : url ? "The QR code opens" : "The QR code says", f.small,
-              Color(0x8A8A8E), kCardL, cy + 12);
+              Color(T().textSecondary), kCardL, cy + 12);
   cy += 18;
   if (wifi) {
     const std::pair<const char*, std::string> fields[] = {
         {"Network", q.ssid}, {"Password", q.password.empty() ? "(none)" : q.password}};
     for (auto& [name, value] : fields) {
       if (c) {
-        text(c, name, f.small, Color(0x8A8A8E), kCardL, cy + 13);
-        textFit(c, value.c_str(), f.mono, Color(0xFFFFFF), kCardL + 64, cy + 13, w - 64);
+        text(c, name, f.small, Color(T().textSecondary), kCardL, cy + 13);
+        textFit(c, value.c_str(), f.mono, Color(T().title), kCardL + 64, cy + 13, w - 64);
       }
       cy += 18;
     }
   } else {
     for (const std::string& line : wrapChars(q.shown, f.mono, w, url ? 2 : 3)) {
-      if (c) text(c, line.c_str(), f.mono, Color(0xFFFFFF), kCardL, cy + 12);
+      if (c) text(c, line.c_str(), f.mono, Color(T().title), kCardL, cy + 12);
       cy += 16;
     }
   }
@@ -677,7 +730,7 @@ float qrCard(const CardCtx& k, float y) {
                    : !url  ? nullptr
                    : q.local ? "Served by DasSim on your Mac. A phone on your Wi-Fi can scan it too."
                              : "Opens the web page in your browser.";
-  if (note) cy += 2 + wrapped(c, {{note, 0x8A8A8E}}, f.small, kCardL, cy, w, 15);
+  if (note) cy += 2 + wrapped(c, {{note, T().textSecondary}}, f.small, kCardL, cy, w, 15);
   else cy -= 6;
   cy += 12;
   return cy - top;
@@ -706,11 +759,11 @@ CGRect nowPlayingRect() { return CGRectMake(kStageW - 16 - 136 - 8 - 210, 16, 21
 void drawNowPlaying(CGContextRef c, const View& v) {
   CGRect r = nowPlayingRect();
   bool hot = v.hover == kHitNowPlaying || v.active == kHitNowPlaying;
-  fillRound(c, r, r.size.height / 2, Color(hot ? 0x34343A : 0x2A2A2E));
-  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), r.size.height / 2, Color(0xFFFFFF, 0.12f), 1);
-  fillCircle(c, r.origin.x + 16, r.origin.y + 16, 4.5f, Color(v.phoneCard.playing ? 0x30D158 : 0x8A8A8E));
+  fillRound(c, r, r.size.height / 2, Color(hot ? T().pillHover : T().pill));
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), r.size.height / 2, Color(T().ink, T().hairline), 1);
+  fillCircle(c, r.origin.x + 16, r.origin.y + 16, 4.5f, Color(v.phoneCard.playing ? T().green : T().textSecondary));
   float cw = capWidth("space");
-  textFit(c, v.phoneCard.title.c_str(), fonts().body, Color(0xDDDDDD), r.origin.x + 28, r.origin.y + 20.5f,
+  textFit(c, v.phoneCard.title.c_str(), fonts().body, Color(T().text), r.origin.x + 28, r.origin.y + 20.5f,
           r.size.width - 28 - cw - 14);
   keycapAt(c, r.origin.x + r.size.width - 6 - cw, r.origin.y + 5, "space");
 }
@@ -738,11 +791,11 @@ void drawToast(CGContextRef c, const char* msg) {
   float w = textWidth(msg, fonts().body) + 32;
   CGRect r = CGRectMake(kStageW / 2 - w / 2, kStageH - 18 - 32, w, 32);
   CGContextSaveGState(c);
-  shadow(c, 0, 2, 10, Color(0x000000, 0.5f));
-  fillRound(c, r, 16, Color(0x2C2C30));
+  shadow(c, 0, 2, 10, Color(0x000000, T().toastShadow));
+  fillRound(c, r, 16, Color(T().toast));
   CGContextRestoreGState(c);
-  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 16, Color(0xFFFFFF, 0.12f), 1);
-  text(c, msg, fonts().body, Color(0xEEEEEE), kStageW / 2, r.origin.y + 20.5f, 1);
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), 16, Color(T().ink, T().hairline), 1);
+  text(c, msg, fonts().body, Color(T().label), kStageW / 2, r.origin.y + 20.5f, 1);
 }
 
 void drawSidebar(CGContextRef c, const View& v) {
@@ -754,42 +807,42 @@ void drawSidebar(CGContextRef c, const View& v) {
   CGContextTranslateCTM(c, 0, rowsOffset(v));
   for (const Row& r : rows()) {
     if (r.hit != kHitNone && r.kind != Row::BatteryBar && (v.hover == r.hit || v.active == r.hit)) {
-      fillRound(c, rowRect(r), 6, Color(0xFFFFFF, v.active == r.hit ? 0.10f : 0.05f));
+      fillRound(c, rowRect(r), 6, Color(T().ink, v.active == r.hit ? 0.10f : 0.05f));
     }
     float mid = r.y + r.h / 2;
     float base = mid + 4.5f;
     switch (r.kind) {
       case Row::Heading:
-        text(c, r.label, f.heading, Color(0x8A8A8E), kSideX0, r.y + 12, 0, 0.7f);
+        text(c, r.label, f.heading, Color(T().textSecondary), kSideX0, r.y + 12, 0, 0.7f);
         break;
       case Row::Note:
-        text(c, r.label, f.small, Color(0x77777C), kSideX0, r.y + 12);
+        text(c, r.label, f.small, Color(T().textTertiary), kSideX0, r.y + 12);
         break;
       case Row::Button: {
         const ButtonSpec& b = kButtons[r.button];
         fillCircle(c, kSideX0 + 5, mid, 5, Color(b.color));
-        text(c, r.label, f.body, Color(0xDDDDDD), kSideX0 + 18, base);
+        text(c, r.label, f.body, Color(T().text), kSideX0 + 18, base);
         CGRect cap = capRect(kSideX1, mid - kCap / 2);
         keycap(c, cap, r.key);
         if (v.pressed[r.button]) strokeRound(c, CGRectInset(cap, -1.5f, -1.5f), 6, Color(b.lit), 1.5f);
         break;
       }
       case Row::Battery: {
-        float w = text(c, "Battery ", f.body, Color(0xDDDDDD), kSideX0, base);
+        float w = text(c, "Battery ", f.body, Color(T().text), kSideX0, base);
         std::string pct = std::to_string(v.battery) + "%";
-        text(c, pct.c_str(), f.bold, Color(0xFFFFFF), kSideX0 + w, base);
+        text(c, pct.c_str(), f.bold, Color(T().title), kSideX0 + w, base);
         CGRect up = capRect(kSideX1, mid - kCap / 2), dn = capRect(kSideX1 - kCap - 6, mid - kCap / 2);
         for (auto [rect, hit, label] : {std::tuple{dn, kHitBatteryDown, "["}, std::tuple{up, kHitBatteryUp, "]"}}) {
           if (v.hover == hit || v.active == hit)
-            fillRound(c, CGRectInset(rect, -3, -3), 7, Color(0xFFFFFF, v.active == hit ? 0.14f : 0.07f));
+            fillRound(c, CGRectInset(rect, -3, -3), 7, Color(T().ink, v.active == hit ? 0.14f : 0.07f));
           keycap(c, rect, label);
         }
         break;
       }
       case Row::BatteryBar: {
         CGRect bar = CGRectMake(kSideX0, r.y + 3, kSideX1 - kSideX0, 5);
-        fillRound(c, bar, 2.5f, Color(0x3A3A3E, v.hover == r.hit ? 1.0f : 0.8f));
-        uint32_t col = v.charging || v.battery > 20 ? 0x30D158 : v.battery > 10 ? 0xFF9F0A : 0xFF453A;
+        fillRound(c, bar, 2.5f, Color(T().batteryTrack, v.hover == r.hit ? 1.0f : 0.8f));
+        uint32_t col = v.charging || v.battery > 20 ? T().green : v.battery > 10 ? 0xFF9F0A : 0xFF453A;
         float w = bar.size.width * v.battery / 100.0f;
         if (w > 0) fillRound(c, CGRectMake(bar.origin.x, bar.origin.y, std::fmax(w, 5), 5), 2.5f, Color(col));
         break;
@@ -799,15 +852,15 @@ void drawSidebar(CGContextRef c, const View& v) {
         float line = mid;  // the label's line; the Wi-Fi row has a second one under it
         if (r.hit == kHitWifi) {
           line = mid - 6;
-          text(c, v.wifi ? "Uses your Mac's connection" : "No network", f.small, Color(0x77777C), kSideX0, mid + 14);
+          text(c, v.wifi ? "Uses your Mac's connection" : "No network", f.small, Color(T().textTertiary), kSideX0, mid + 14);
         }
-        text(c, r.label, f.body, Color(0xDDDDDD), kSideX0, line + 4.5f);
+        text(c, r.label, f.body, Color(T().text), kSideX0, line + 4.5f);
         toggleSwitch(c, kSideX1 - kCap - 10 - 30, line - 9, on);
         keycap(c, capRect(kSideX1, line - kCap / 2), r.key);
         break;
       }
       case Row::Tool:
-        text(c, r.label, f.body, Color(0xDDDDDD), kSideX0, base);
+        text(c, r.label, f.body, Color(T().text), kSideX0, base);
         keycap(c, capRect(kSideX1, mid - kCap / 2), r.key);
         break;
     }
@@ -818,22 +871,55 @@ void drawSidebar(CGContextRef c, const View& v) {
   if (content > kLayoutH + 0.5f) {
     float barH = std::fmax(30.0f, kLayoutH * kLayoutH / content);
     float barY = (kLayoutH - barH) * v.scroll / (content - kLayoutH);
-    fillRound(c, CGRectMake(kStageW + kSidebarW - 6, barY + 2, 3, barH - 4), 1.5f, Color(0xFFFFFF, 0.25f));
+    fillRound(c, CGRectMake(kStageW + kSidebarW - 6, barY + 2, 3, barH - 4), 1.5f, Color(T().ink, 0.25f));
   }
 }
 
 void drawShowSidebarButton(CGContextRef c, const View& v) {
   CGRect r = showSidebarRect();
   bool hot = v.hover == kHitShowSidebar || v.active == kHitShowSidebar;
-  fillRound(c, r, r.size.height / 2, Color(hot ? 0x34343A : 0x2A2A2E));
-  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), r.size.height / 2, Color(0xFFFFFF, 0.12f), 1);
-  text(c, "Show sidebar", fonts().body, Color(0xDDDDDD), r.origin.x + 14, r.origin.y + 20.5f);
+  fillRound(c, r, r.size.height / 2, Color(hot ? T().pillHover : T().pill));
+  strokeRound(c, CGRectInset(r, 0.5f, 0.5f), r.size.height / 2, Color(T().ink, T().hairline), 1);
+  text(c, "Show sidebar", fonts().body, Color(T().text), r.origin.x + 14, r.origin.y + 20.5f);
   keycap(c, capRect(r.origin.x + r.size.width - 6, r.origin.y + 5), "H");
 }
 
 }  // namespace
 
 // ---- public ----------------------------------------------------------------------
+
+// The SDL window isn't an AppKit view, so nothing redraws it for us when the
+// appearance changes. Read the global AppleInterfaceStyle preference ("Dark",
+// or missing for Light) and listen for the distributed notification macOS
+// posts when it changes (the CF version of
+// DistributedNotificationCenter.default.addObserver). It arrives on the main
+// run loop, which SDL keeps pumping.
+namespace {
+bool readSystemDark() {
+  CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
+  CFPropertyListRef style = CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication);
+  bool dark = style && CFGetTypeID(style) == CFStringGetTypeID() &&
+              CFStringCompare((CFStringRef)style, CFSTR("Dark"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+  if (style) CFRelease(style);
+  return dark;
+}
+bool g_systemDark = false;
+void appearanceChanged(CFNotificationCenterRef, void*, CFNotificationName, const void*, CFDictionaryRef) {
+  g_systemDark = readSystemDark();
+}
+}  // namespace
+
+bool systemIsDark() {
+  static bool started = [] {
+    g_systemDark = readSystemDark();
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), nullptr, appearanceChanged,
+                                    CFSTR("AppleInterfaceThemeChangedNotification"), nullptr,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+    return true;
+  }();
+  (void)started;
+  return g_systemDark;
+}
 
 float sidebarContentHeight(const View& v) {
   const Row& last = rows().back();
@@ -888,6 +974,7 @@ Hit hitTest(const View& v, float x, float y, float* fraction) {
 
 void renderChrome(const View& v, uint32_t* pixels, int w, int h, float scale) {
   g_scale = scale;
+  g_theme = v.dark ? &kDarkTheme : &kLightTheme;
   std::memset(pixels, 0, (size_t)w * h * 4);
   CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   // BGRA in memory, premultiplied: SDL_PIXELFORMAT_ARGB8888 on a little-endian Mac.
