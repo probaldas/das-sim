@@ -7,8 +7,8 @@
 # The release workflow signs and notarises it; locally, ad-hoc sign it to try:
 #   codesign --force --sign - dist/DasSim.app && open dist/DasSim.app
 #
-# Needs only Xcode or the Command Line Tools (swiftc, lipo, iconutil). The app
-# itself needs PlatformIO and SDL2 at run time, which the Homebrew cask
+# Needs only Xcode or the Command Line Tools (swiftc, lipo, iconutil; Xcode's
+# actool for the Light/Dark icon). The app itself needs PlatformIO and SDL2 at run time, which the Homebrew cask
 # installs (depends_on formula), so nothing is bundled in Contents/Frameworks.
 set -euo pipefail
 
@@ -36,8 +36,19 @@ cp -R "$root/src" "$root/include" "$root/scripts" "$root/library.json" "$app/Con
 rm -f "$app/Contents/Resources/DasSim/scripts/build-app.sh"
 find "$app/Contents/Resources/DasSim" \( -name '.pio' -o -name '__pycache__' -o -name '.DS_Store' \) -prune -exec rm -rf {} +
 
-# 3. Icon and Info.plist.
+# 3. Icon and Info.plist. DasSim.icns is the icon on macOS 13 to 15. On macOS
+# 26 and later the Icon Composer icon (DasSim.icon) wins: it follows Light,
+# Dark, tinted and clear. Compiling it needs Xcode's actool; with only the
+# Command Line Tools the app ships the .icns alone.
 cp "$root/packaging/icon/DasSim.icns" "$app/Contents/Resources/DasSim.icns"
+if xcrun --find actool >/dev/null 2>&1; then
+  xcrun actool "$root/packaging/icon/DasSim.icon" --compile "$work" --platform macosx \
+    --minimum-deployment-target "$min_macos" --app-icon DasSim \
+    --output-partial-info-plist "$work/icon.plist" >/dev/null
+  cp "$work/Assets.car" "$app/Contents/Resources/Assets.car"
+else
+  echo "build-app.sh: no actool (needs Xcode), so no Light/Dark icon; using DasSim.icns only" >&2
+fi
 build="$(git -C "$root" rev-list --count HEAD 2>/dev/null || echo 1)"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -49,6 +60,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>dev.dassim.DasSim</string>
   <key>CFBundleExecutable</key><string>DasSim</string>
   <key>CFBundleIconFile</key><string>DasSim</string>
+  <key>CFBundleIconName</key><string>DasSim</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${build}</string>

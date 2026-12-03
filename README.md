@@ -185,6 +185,7 @@ Serial output (`Serial.printf`, `M5_LOGx`) appears in the terminal, and anything
 --script <file>           scripted taps, swipes, buttons and screenshots
 --screenshot-at <ms> <f>  save a screenshot after <ms>
 --scale <x>               window size, 1 = real pixels (default)
+--appearance <a>          window look: auto (follow macOS, default), light or dark
 --window-shot-at <ms> <f> save the whole window (frame and sidebar) after <ms>
 --exit-at <ms>            quit after <ms>
 ```
