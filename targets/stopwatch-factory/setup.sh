@@ -1,6 +1,6 @@
 #!/bin/zsh
 # One-time setup for the factory firmware target (run from this folder).
-#  1. clones M5Stack's M5StopWatch-UserDemo next to the Projects folder,
+#  1. clones M5Stack's M5StopWatch-UserDemo next to the DasSim folder,
 #  2. fetches its components (its own fetch_repos.py),
 #  3. bakes its images the way its CMake build does (tools/asset_baker).
 set -e

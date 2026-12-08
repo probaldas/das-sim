@@ -22,10 +22,9 @@ license). `targets/stopwatch-factory` builds it.
    ./setup.sh
    ```
 
-   It clones the firmware to `stopwatch-factory/src` next to your DasSim folder (for example
-   `~/Develop/Projects/stopwatch-factory`), fetches its components with its own
-   `fetch_repos.py`, and bakes its images into `stopwatch-factory/generated` the way its CMake
-   build does. Nothing inside the firmware is changed.
+   It clones the firmware to `stopwatch-factory/src` next to your DasSim folder, fetches its
+   components with its own `fetch_repos.py`, and bakes its images into
+   `stopwatch-factory/generated` the way its CMake build does. Nothing inside the firmware is changed.
 
 2. **Run it:**
 

@@ -39,9 +39,9 @@ default_envs = stopwatch      ; keep plain `pio run` building only the watch
 
 [env:sim]
 platform = native
-extra_scripts = pre:../../DasSim/scripts/dassim_project.py
+extra_scripts = pre:../DasSim/scripts/dassim_project.py
 lib_deps =
-    symlink://../../DasSim
+    symlink://../DasSim
     m5stack/M5Unified
     m5stack/M5GFX
     ; plus your other libraries, except hardware-only ones like NimBLE-Arduino
