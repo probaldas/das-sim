@@ -293,3 +293,7 @@ Early. Built and tested against DasOrb, which builds unmodified and runs its wat
 screen (Recents and the app carousel), settings and badge screens. The README screenshots come
 from DasSim's own `--script` shots. Other boards would need their size and bezel added in
 `dassim_configure_panel()` (`src/DasSim.cpp`).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
