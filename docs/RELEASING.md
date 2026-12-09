@@ -4,7 +4,9 @@ DasSim ships as a signed, notarised `DasSim.app` on GitHub Releases, installed
 through a personal Homebrew tap:
 
 ```bash
-brew install --cask probaldas/tap/dassim
+brew tap probaldas/tap
+brew trust probaldas/tap
+brew install --cask dassim
 ```
 
 Everything here is free. GitHub Actions and the tap cost nothing, and

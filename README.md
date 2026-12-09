@@ -61,6 +61,17 @@ or build with `pio run -e sim` and run `.pio/build/sim/program` (it takes the op
 
 ## DasSim.app
 
+Install it with Homebrew:
+
+```bash
+brew tap probaldas/tap
+brew trust probaldas/tap      # Homebrew asks you to trust a tap before it loads its casks
+brew install --cask dassim
+```
+
+Or download the zip from [Releases](https://github.com/probaldas/das-sim/releases). The app is
+signed and notarised by Apple.
+
 The app is the double-click way to do all of the above. It's a small Swift launcher
 (`app/DasSimApp.swift`) with DasSim's sources inside it:
 

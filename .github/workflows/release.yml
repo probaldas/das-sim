@@ -185,7 +185,9 @@ jobs:
             DasSim ${{ steps.version.outputs.version }} for macOS (Apple Silicon and Intel).
 
             ```
-            brew install --cask probaldas/tap/dassim
+            brew tap probaldas/tap
+            brew trust probaldas/tap
+            brew install --cask dassim
             ```
 
             sha256: `${{ steps.package.outputs.sha256 }}`
