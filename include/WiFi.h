@@ -95,6 +95,8 @@ class WiFiClass {
   bool disconnect(bool wifioff = false, bool eraseap = false);
   bool reconnect();
   wl_status_t status();
+  // Short name for a disconnect reason, as the ESP32 core gives it ("AUTH_FAIL").
+  const char* disconnectReasonName(wifi_err_reason_t reason);
   bool isConnected() { return status() == WL_CONNECTED; }
   String SSID();
   int8_t RSSI();
