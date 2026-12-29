@@ -148,7 +148,7 @@ What the card can't show: a real iPhone, radio range and dropouts. Test those on
 ### QR codes
 
 Firmware shows a QR code when a phone should open something. While one is on the screen, a card
-at the top of the sidebar says what it opens (`192.168.1.42/badge?key=...`), with **Open in
+at the top of the sidebar says what it opens (`192.168.1.42/charm?key=...`), with **Open in
 browser** (`O`) and **Copy link** (`L`). Nothing opens by itself. Links to the firmware's own
 WebServer are served by DasSim on your Mac, so a phone on your Wi-Fi can scan the real code too.
 With the sidebar hidden, a yellow **Open QR link** pill appears next to **Show sidebar**.
@@ -301,7 +301,7 @@ force-includes `<Arduino.h>` in every C++ file (an Xcode prefix header: on the w
 ## Status
 
 Early. Built and tested against DasOrb, which builds unmodified and runs its watch faces, home
-screen (Recents and the app carousel), settings and badge screens. The README screenshots come
+screen (Recents and the app carousel), settings, Charm and AI screens. The README screenshots come
 from DasSim's own `--script` shots. Other boards would need their size and bezel added in
 `dassim_configure_panel()` (`src/DasSim.cpp`).
 

@@ -15,7 +15,7 @@ class FileImpl {
  public:
   FILE* f = nullptr;
   bool dir = false;
-  std::string path;       // path as the firmware sees it ("/badges/1.json")
+  std::string path;       // path as the firmware sees it ("/notes/1.json")
   std::string host;       // real path on the Mac
   std::string nameOnly;
   std::vector<std::string> entries;  // directory listing
