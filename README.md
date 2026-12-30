@@ -259,6 +259,7 @@ runs. Prefer short gestures and fresh data folders for repeatable scripts.
 | Wi-Fi | Pretend radio: joins take ~1 s; password `wrong` fails with AUTH_FAIL, SSID `missing` with NO_AP_FOUND; scans list made-up networks |
 | Wi-Fi hotspot (soft AP) | Pretend: a "phone" joins when a browser opens the firmware's web page, or with Join and open setup |
 | HTTPClient / https | Real requests through libcurl, once the firmware has "joined" Wi-Fi |
+| Firmware updates (`Update`, `esp_ota_*`) | Downloads and checks (SHA-256, signatures) are real; the image is saved to `<data>/ota/` and never run. After the restart it looks like the watch went back to the old version; `DASSIM_OTA_TRIAL=1` plays the first start of a new one |
 | WebServer | A real HTTP server; open `http://localhost/` (or the next free port it prints) in the Mac's browser, or from a phone on the same network |
 | Captive-portal DNS | Accepted and ignored; redirects to the hotspot address go to `localhost` instead |
 | QR codes (M5GFX) | Drawn as on the watch; the sidebar shows what they say (see above) |

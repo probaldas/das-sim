@@ -24,7 +24,8 @@ for e in (glob, env):
 glob.Append(LIBPATH=[os.path.join(prefix, "lib")], LIBS=["SDL2", "curl"])
 # The window chrome is drawn with Core Graphics / Core Text (macOS).
 glob.Append(LINKFLAGS=["-framework", "CoreFoundation", "-framework", "CoreGraphics",
-                       "-framework", "CoreText", "-framework", "ImageIO"])
+                       "-framework", "CoreText", "-framework", "ImageIO",
+                       "-framework", "Security"])
 
 # Prefix header (like an Xcode .pch): on the watch, <M5Unified.h> pulls in
 # <Arduino.h>, and firmware relies on that. Give every C++ file the same.
