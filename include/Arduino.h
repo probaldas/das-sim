@@ -113,6 +113,7 @@ class HardwareSerial : public Stream {
   void setDebugOutput(bool) {}
   size_t setRxBufferSize(size_t n) { return n; }
   size_t setTxBufferSize(size_t n) { return n; }
+  void setTxTimeoutMs(uint32_t) {}  // the USB port's (HWCDC); the terminal never makes a print wait
   int available() override;
   int read() override;
   int peek() override;
